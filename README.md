@@ -25,7 +25,7 @@ server/install_host.sh rocky-ryzen
 
 ## 在真机上运行时会发生什么
 
-1. shader 先在 CPU 上跑一次。5 秒内不结束就拒绝，不送到 GPU。用了 cooperative matrix 的 shader 是例外，lavapipe 不能算：它们不能有循环，结果也不核对。
+1. shader 先在 CPU 上跑一次。5 秒内不结束就拒绝，不送到 GPU。用了 cooperative matrix 的 shader 是例外，lavapipe 不能算 16×16×16 的尺寸：它们不能有循环，结果也不核对。
 2. 那台机器去拿 gpu-lab 锁。锁被别人拿着就马上返回，不等待，也不打断。
 3. 预热 0.3 秒，测 1 秒，返回时间、时钟和前 16 个结果，并和 CPU 的结果比较。
 

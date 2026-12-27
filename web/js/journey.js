@@ -204,7 +204,7 @@ function live() {
       out.replaceChildren(
         h("div", { class: "totals" }, [[`${(got.median_ns / 1000).toFixed(1)} µs`, "一个 dispatch，中位数"], [got.clock_mhz ? `${(got.clock_mhz / 1000).toFixed(2)} GHz` : "未知", "运行时的时钟"], [plan.rounds, "轮，按派发那一步的算法"]]
           .map(([value, text]) => h("div", {}, h("b", { text: value }), h("span", { text })))),
-        h("p", { class: "verdict", text: got.matches === false ? "结果和 CPU 上算的不一样，先查 shader 对不对，再看快慢。" : got.matches ? "前 16 个结果和 CPU 上算的一样。" : "结果没有核对：CPU 上的 lavapipe 不能算 cooperative matrix。" }),
+        h("p", { class: "verdict", text: got.matches === false ? "结果和 CPU 上算的不一样，先查 shader 对不对，再看快慢。" : got.matches ? "前 16 个结果和 CPU 上算的一样。" : "结果没有核对：CPU 上的 lavapipe 不能算这种尺寸的 cooperative matrix。" }),
         h("p", { class: "small", text: `${got.device}，${got.driver}，${got.samples} 次采样，5 % 到 95 % 是 ${(got.p5_ns / 1000).toFixed(1)} 到 ${(got.p95_ns / 1000).toFixed(1)} µs。` + (got.clock_mhz && got.clock_mhz < 2600 ? "时钟没有升到 2.8 GHz，这个时间偏长。" : "") }));
     } catch (problem) { out.replaceChildren(h("pre", { class: "error", role: "alert", text: problem.message })); }
     go.disabled = false; go.textContent = "在 780M 上运行";

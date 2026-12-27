@@ -7,7 +7,7 @@
 
 Only this computer can reach it. Before a shader goes to the GPU it runs on the CPU with Mesa's lavapipe: one that never
 ends is stopped there, where it does no harm, and its results are what the GPU's are compared with. Lavapipe has no
-cooperative matrices: shaders with them may not have loops, and nobody checks their results.
+cooperative matrices of 16x16x16: shaders with them may not have loops, and nobody checks their results.
 """
 
 from __future__ import annotations
@@ -97,7 +97,7 @@ def work(what: str, job: dict, gpu: str, peer: str) -> dict:
         about = toolchain.reflect(job["glsl"], Path(folder))
         args = arguments(about, lanes, groups, 1.0 if what == "run" else 0)
         if about["matrix"] and about["loops"]:
-            raise ToolError("CPU 上的 lavapipe 不能算 cooperative matrix，没法先确认循环会结束，所以没有送到 GPU。请把循环展开。")
+            raise ToolError("CPU 上的 lavapipe 不能算这种尺寸的 cooperative matrix，没法先确认循环会结束，所以没有送到 GPU。请把循环展开。")
         cpu = None if about["matrix"] else on_the_cpu(code, args)
         order = {"what": what, "spirv": base64.b64encode(code.read_bytes()).decode(), "arguments": args, "peer": peer}
     host = Path(__file__).with_name("host.py")
