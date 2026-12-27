@@ -40,7 +40,7 @@ def build(name: str) -> Path:
     source, program = HERE / f"{name}.cpp", BUILD / name
     if not program.exists() or program.stat().st_mtime < source.stat().st_mtime:
         BUILD.mkdir(parents=True, exist_ok=True)
-        subprocess.run(["g++", "-std=c++20", "-O2", "-Wall", "-o", program, source, "-lvulkan"], check=True)
+        subprocess.run(["g++", "-std=c++20", "-O2", "-Wall", "-o", program, source, "-l:libvulkan.so.1"], check=True)
     return program
 
 

@@ -9,4 +9,4 @@ here=$(dirname "$(realpath "$0")")
 ssh "$host" mkdir -p inside-780m-host
 scp -q "$here/host.py" "$here/runner.cpp" "$host:inside-780m-host/"
 ssh "$host" 'cd ~/inside-780m-host && nice -n 19 podman run --rm --network=none --security-opt label=disable -v "$PWD:/work" -w /work \
-  localhost/mesa-build:rocky10 g++ -std=c++20 -O2 -static-libstdc++ -static-libgcc -o runner runner.cpp -lvulkan && ls -l runner'
+  localhost/mesa-build:rocky10 g++ -std=c++20 -O2 -o runner runner.cpp -lvulkan && ls -l runner'
