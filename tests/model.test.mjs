@@ -120,16 +120,20 @@ test("every part, example and step has questions, the same in both languages", (
   for (const [topic, list] of Object.entries(QUESTIONS)) {
     assert.ok(list.length >= 2, topic);
     for (const { right, en, zh } of list) {
-      assert.deepEqual([en.length, zh.length, zh[1].length], [3, 3, en[1].length], en[0]);
+      assert.deepEqual([en.length, zh.length, zh[1].length], [2, 2, en[1].length], en[0]);
       assert.ok(right in en[1], en[0]);
-      assert.equal(new Set(en[1]).size, en[1].length, en[0]);
+      for (const options of [en[1], zh[1]]) {
+        assert.equal(new Set(options.map(([text]) => text)).size, options.length, en[0]);
+        assert.ok(options.every((one) => one.length === 2 && one[1].length > 5), `every answer of "${en[0]}" says why`);
+        assert.equal(new Set(options.map(([, why]) => why)).size, options.length, en[0]);
+      }
       assert.doesNotMatch(JSON.stringify(en), /\p{Script=Han}/u);
     }
   }
 });
 
 test("the answers that can be computed", () => {
-  const answer = (topic, start) => { const one = QUESTIONS[topic].find(({ en }) => en[0].startsWith(start)); return one.en[1][one.right]; };
+  const answer = (topic, start) => { const one = QUESTIONS[topic].find(({ en }) => en[0].startsWith(start)); return one.en[1][one.right][0]; };
   const perSimd = (vgprs, lanes = 32) => fit({ vgprs, lds: 0, local: lanes, lanes, groups: 1 }).perSimd;
   assert.equal(answer("chip", "With 32"), (CHIP.simds * CHIP.slots * 32).toLocaleString("en-US"));
   assert.equal(answer("wgp", "Each group uses 37"), String(fit({ vgprs: 16, lds: 37 * 1024, local: 32, lanes: 32, groups: 1 }).perWgp));

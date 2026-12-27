@@ -33,15 +33,26 @@ const answers = (() => {
 const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(answers)); } catch { /* private window */ } };
 const isRight = (id) => answers[id] === find(id).right;
 
-/** One question. Calls `answered` once an option is picked. */
+/** One question. Calls `answered` once an option is picked. After that every option can be opened to read why it is right or wrong. */
 function card(id, answered = () => {}) {
-  const { right, en, zh } = find(id), [ask, options, why] = t(en, zh);
-  const reply = h("p", { class: "why", role: "status" });
-  const show = (given) => {
-    buttons.forEach((button, i) => { button.disabled = true; button.dataset.is = i === right ? "right" : i === given ? "wrong" : ""; });
-    reply.textContent = (given === right ? t("Right. ", "对。") : t(`No, the answer is “${options[right]}”. `, `不对，是“${options[right]}”。`)) + why;
+  const { right, en, zh } = find(id), [ask, options] = t(en, zh), opened = new Set();
+  const reply = h("div", { class: "why", role: "status" });
+  const reason = (i) => h("p", {}, h("b", { text: i === right ? t(`"${options[i][0]}" is right. `, `“${options[i][0]}”是对的。`) : t(`"${options[i][0]}" is wrong. `, `“${options[i][0]}”不对。`) }), options[i][1]);
+  const show = (i) => {
+    const first = !opened.size;
+    opened.add(i).add(right);
+    buttons.forEach((button, k) => {
+      button.dataset.is = k === right ? "right" : k === answers[id] ? "wrong" : opened.has(k) ? "seen" : "";
+      button.setAttribute("aria-pressed", String(k === i));
+    });
+    reply.replaceChildren(reason(i), first && i !== right ? reason(right) : "",
+      opened.size < options.length ? h("p", { class: "more", text: t("Now click the other answers to see why they are wrong.", "再点其他选项，看看它们错在哪里。") }) : "");
   };
-  const buttons = options.map((text, i) => h("button", { type: "button", text, onclick: () => { answers[id] = i; keep(); show(i); answered(); } }));
+  const buttons = options.map(([text], i) => h("button", { type: "button", text, onclick: () => {
+    if (id in answers) return show(i);
+    answers[id] = i; // only the first pick counts
+    keep(); show(i); answered();
+  } }));
   if (id in answers) show(answers[id]);
   return [h("p", { class: "ask", text: ask }), h("div", { class: "options" }, buttons), reply];
 }
