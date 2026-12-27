@@ -1,0 +1,87 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { EXAMPLES } from "../web/data/examples.js";
+import { parse, explain, path } from "../web/js/isa.js";
+import { CHIP, DRAM_SHARE, channel, fit, floors, simulate } from "../web/js/model.js";
+
+const near = (value, wanted, share, what) =>
+  assert.ok(Math.abs(value / wanted - 1) <= share, `${what}: ${value} is not within ${share * 100} % of ${wanted}`);
+const chain = (line, copies) => parse("BB0:\n" + `\t${line}\n`.repeat(copies) + "\ts_endpgm").code;
+/** Cycles of one copy, like tools/gpu-counters/cycles.py of radeon-780m: the difference of 16 and 64 copies. */
+const cost = (line, waves, lanes = 32) =>
+  (simulate(chain(line, 64), { waves, lanes }).cycles - simulate(chain(line, 16), { waves, lanes }).cycles) / 48 / waves;
+
+test("the model gives the cycles that cycles.py measured", () => {
+  near(cost("v_fmac_f32_e32 v2, v0, v1", 1), 5, 0.02, "multiply-add, one wave");
+  near(cost("v_fmac_f32_e32 v2, v0, v1", 4), 1.3, 0.06, "multiply-add, 4 waves");
+  near(cost("v_fmac_f32_e32 v2, v0, v1", 4, 64), 2.1, 0.06, "multiply-add, 4 waves of 64");
+  near(cost("v_wmma_f32_16x16x16_f16 v[24:31], v[8:15], v[16:23], v[24:31]", 1), 35, 0.01, "WMMA, one wave");
+  near(cost("v_wmma_f32_16x16x16_f16 v[24:31], v[8:15], v[16:23], v[24:31]", 4), 34, 0.01, "WMMA, 4 waves");
+});
+
+test("a chain of loads takes one wait each", () => {
+  const chase = parse(EXAMPLES.chase["32"].isa).code, together = parse(EXAMPLES.together["32"].isa).code;
+  for (const level of ["L0", "GL1", "L2", "DRAM"]) {
+    const slow = simulate(chase, { waves: 1, level }).cycles, fast = simulate(together, { waves: 1, level }).cycles;
+    assert.ok(slow > 4 * CHIP.wait[level] && slow < 4 * CHIP.wait[level] + 200, `${level}: ${slow}`);
+    assert.ok(fast < slow && (level !== "L0" || fast < 230), `${level}: ${fast}`);
+  }
+});
+
+test("memory never gives more than its share", () => {
+  const axpy = parse(EXAMPLES.axpy["32"].isa).code;
+  const run = simulate(axpy, { waves: 16, level: "DRAM" });
+  assert.equal(run.bytes, 16 * 3 * 128);
+  assert.ok(run.bytes / run.cycles <= DRAM_SHARE * 1.001);
+  near(DRAM_SHARE * CHIP.simds * CHIP.clock, 85e9, 1e-9, "all SIMDs together");
+});
+
+test("every example ends, and its time parts add up", () => {
+  for (const [name, forms] of Object.entries(EXAMPLES))
+    for (const [lanes, form] of Object.entries(forms)) {
+      const { code } = parse(form.isa);
+      // Mesa pads loops with an s_nop after it has counted.
+      assert.ok(code.length - form.stats.instructions in [0, 1], `${name}: instructions`);
+      for (const one of code) assert.ok(explain(one), `no words for ${one.text}`);
+      for (const waves of [1, 5, 16]) {
+        const run = simulate(code, { waves, lanes: +lanes, trips: 16 });
+        for (const wave of run.waves) {
+          assert.ok(wave.end > 0, `${name} wave ${wave.id} never ends`);
+          assert.equal(wave.parts.reduce((sum, part) => sum + part.to - part.from, 0), wave.end, `${name}: a gap`);
+        }
+      }
+    }
+});
+
+test("a loop runs as often as told", () => {
+  const { code } = parse(EXAMPLES.poly["32"].isa);
+  assert.equal(path(code, 16).filter((at) => /^v_fmaak/.test(code[at].op)).length, 64);
+});
+
+test("the Llama layer of performance.md: 12 groups at once, six rounds", () => {
+  const llama = { vgprs: 208, lds: 37 * 1024, local: 256, lanes: 32 };
+  const big = fit({ ...llama, groups: 64 });
+  assert.deepEqual([big.perSimd, big.perWgp, big.atOnce, big.rounds, big.last], [4, 2, 12, 6, 4]);
+  near(big.empty, 0.11, 0.02, "empty places");
+  assert.equal(fit({ ...llama, groups: 16 }).rounds, 2);
+  assert.equal(fit({ ...llama, vgprs: 160, groups: 64 }).rounds, 4);
+});
+
+test("the tables of hardware.md", () => {
+  for (const [vgprs, perSimd] of [[64, 16], [96, 10], [128, 8], [160, 6], [208, 4], [256, 4]])
+    assert.equal(fit({ vgprs, lds: 0, local: 32, lanes: 32, groups: 1 }).perSimd, perSimd);
+  for (const [KiB, groups] of [[4, 32], [8, 16], [16, 8], [32, 4], [37, 3], [64, 2]])
+    assert.equal(fit({ vgprs: 16, lds: KiB * 1024, local: 32, lanes: 32, groups: 1 }).perWgp, groups);
+});
+
+test("floors agree with performance.md", () => {
+  const dispatch = floors({ matrix: 524288, valu: 524288 + 3507712, bytes: 0, cycles: 1.5e-3 * 938e6 });
+  near(dispatch.matrix, 0.53, 0.01, "matrix");
+  near(dispatch.vector, 0.1, 0.05, "other vector instructions");
+  near(floors({ matrix: 0, valu: 1, bytes: 190.46e6 + 268.73e6, cycles: 6.65e6 }).memory, 2.27, 0.01, "softmax");
+});
+
+test("a stride of 1024 stays on one channel", () => {
+  const used = (stride) => new Set(Array.from({ length: 16 }, (_, i) => channel(i * stride))).size;
+  assert.deepEqual([256, 512, 1024, 8192, 8448].map(used), [4, 2, 1, 1, 4]);
+});

@@ -1,0 +1,15 @@
+#version 460
+// 同样读 4 次，但地址一开始就都知道
+layout(local_size_x = 64) in;
+layout(binding = 0) readonly buffer X { uint x[]; };
+layout(binding = 1) writeonly buffer Out { uint result[]; };
+
+void main() {
+  uint i = gl_GlobalInvocationID.x;
+  uint n = gl_NumWorkGroups.x * 64;
+  uint a = x[i];
+  uint b = x[i + n];
+  uint c = x[i + 2 * n];
+  uint d = x[i + 3 * n];
+  result[i] = a ^ b ^ c ^ d;
+}

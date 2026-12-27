@@ -1,0 +1,14 @@
+#version 460
+// 下一次读哪里，要等上一次读回来才知道
+layout(local_size_x = 64) in;
+layout(binding = 0) readonly buffer Next { uint next[]; };
+layout(binding = 1) writeonly buffer Out { uint result[]; };
+
+void main() {
+  uint i = gl_GlobalInvocationID.x;
+  uint at = next[i];
+  at = next[at];
+  at = next[at];
+  at = next[at];
+  result[i] = at;
+}
