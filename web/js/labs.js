@@ -46,7 +46,7 @@ function roof() {
   const box = lab("什么时候卡在内存", "两条线围住了一个 shader 能到的最高速度：斜线是内存，平线是矩阵乘。拖动滑块，找到拐点；再让 CPU 抢走一部分带宽，看拐点往哪边移。",
     h("div", { class: "controls" }, slider("ops", "每字节的运算", { min: 0, max: 4, step: 0.02, value: 2, format: (n) => `${Math.round(10 ** n)} 次` }, (n) => { ops = 10 ** n; draw(); }), slider("cpu", "CPU 用掉的带宽", { min: 0, max: 50, value: 0, format: (n) => `${n} GB/s` }, (n) => { cpu = n; draw(); })),
     h("div", { class: "dark" }, h("div", { class: "scroll" }, picture), words),
-    h("p", { class: "small", text: "矩阵乘 16.1 T/s 是 2026-12-27 用 Mesa 26.3.3 重测的上限，内存 85 GB/s 是实测最大读速度。" }));
+    h("p", { class: "small", text: "矩阵乘 16.1 T/s 是 2026-12-27 用 Mesa 26.3.3 重测的上限，内存 86.5 GB/s 是实测最大读速度。" }));
   draw();
   return box;
 }

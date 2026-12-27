@@ -8,7 +8,7 @@ export const CHIP = {
   wait: { L0: 98, GL1: 152, L2: 242, DRAM: 553 },
   smemWait: 42, ldsWait: 50,
   valuWait: 5, matrixWait: 35, matrixBusy: 34,
-  dram: 85e9, matrixPeak: 16.1e12,
+  dram: 86.5e9, matrixPeak: 16.1e12,
 };
 // Bytes that one SIMD gets in a cycle if all 24 ask for the same: its share of the memory, of the load unit
 // (3.8 cycles for 64 lanes of 4 bytes) and of shared memory (32 lanes a cycle for two SIMDs, AMD's manual).

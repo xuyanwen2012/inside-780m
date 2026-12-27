@@ -33,7 +33,7 @@ test("memory never gives more than its share", () => {
   const run = simulate(axpy, { waves: 16, level: "DRAM" });
   assert.equal(run.bytes, 16 * 3 * 128);
   assert.ok(run.bytes / run.cycles <= DRAM_SHARE * 1.001);
-  near(DRAM_SHARE * CHIP.simds * CHIP.clock, 85e9, 1e-9, "all SIMDs together");
+  near(DRAM_SHARE * CHIP.simds * CHIP.clock, 86.5e9, 1e-9, "all SIMDs together");
 });
 
 test("every example ends, and its time parts add up", () => {
@@ -78,7 +78,7 @@ test("floors agree with performance.md", () => {
   const dispatch = floors({ matrix: 524288, valu: 524288 + 3507712, bytes: 0, cycles: 1.5e-3 * 938e6 });
   near(dispatch.matrix, 0.53, 0.01, "matrix");
   near(dispatch.vector, 0.1, 0.05, "other vector instructions");
-  near(floors({ matrix: 0, valu: 1, bytes: 190.46e6 + 268.73e6, cycles: 6.65e6 }).memory, 2.27, 0.01, "softmax");
+  near(floors({ matrix: 0, valu: 1, bytes: 190.46e6 + 268.73e6, cycles: 6.65e6 }).memory, (2.27 * 85) / 86.5, 0.01, "softmax, there with 85 GB/s");
 });
 
 test("a stride of 1024 stays on one channel", () => {

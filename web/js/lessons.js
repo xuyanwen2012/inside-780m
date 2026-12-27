@@ -4,7 +4,7 @@ export const LESSONS = {
     title: "axpy：最简单的一个", params: { level: "DRAM", waves: 4 },
     see: "两次读、一次乘加、一次写。算的部分只有一条指令，其余都在搬数据。",
     quiz: { ask: "数据都在内存里时，把波次从 4 个加到 16 个，向量单元会忙起来吗？", options: ["会，忙到一半以上", "几乎不会"], right: 1,
-      why: "瓶颈是内存带宽。波次再多，数据也只能按 85 GB/s 送来。到“执行”那一步拖动滑块看看。" },
+      why: "瓶颈是内存带宽。波次再多，数据也只能按 86.5 GB/s 送来。到“执行”那一步拖动滑块看看。" },
   },
   poly: {
     title: "poly：读一次，算 64 次", params: { level: "L2", waves: 8 },
