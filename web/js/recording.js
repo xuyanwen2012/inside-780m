@@ -1,0 +1,131 @@
+// What really happened: a thread trace of the example, taken on a Radeon 780M, next to the model.
+import { h, KINDS, number } from "./dom.js";
+import { t } from "./lang.js";
+import { setupOf } from "./inputs.js";
+import { follow, latest, play } from "./gpu.js";
+
+const LOAD = { axpy: () => import("../data/traces/axpy.js"), poly: () => import("../data/traces/poly.js"), chase: () => import("../data/traces/chase.js"), together: () => import("../data/traces/together.js"), share: () => import("../data/traces/share.js"), branch: () => import("../data/traces/branch.js"), matmul: () => import("../data/traces/matmul.js"), odd: () => import("../data/traces/odd.js"), escape: () => import("../data/traces/escape.js") };
+const STATES = { idle: ["launch", () => KINDS.launch.name()], issuing: ["valu", () => t("issuing instructions", "在发指令")], waiting: ["memory", () => t("waiting, mostly for data", "在等，多半是等数据")], stalled: ["unit", () => t("unit busy, queueing", "单元正忙，排队")], store: ["store", () => KINDS.store.name()] };
+/** The trace numbers the SIMDs so that 0 and 2 share a CU. On this page 0 and 1 do. */
+export const simdOf = (simd) => (simd % 2) * 2 + (simd >> 1);
+/** How many waves are on the GPU, in `pieces` equal parts of `cycles`. */
+export function filled(waves, cycles, pieces) {
+  const step = cycles / pieces, list = new Float64Array(pieces);
+  for (const [from, to] of waves) for (let i = Math.floor(from / step); i < pieces && i * step < to; ++i) list[i] += (Math.min(to, (i + 1) * step) - Math.max(from, i * step)) / step;
+  return list;
+}
+const median = (list) => [...list].sort((a, b) => a - b)[list.length >> 1];
+
+function pencil(canvas, height) {
+  const width = canvas.clientWidth, ratio = devicePixelRatio || 1;
+  canvas.width = Math.round(width * ratio); canvas.height = Math.round(height * ratio); canvas.style.height = `${height}px`;
+  const pen = canvas.getContext("2d");
+  pen.scale(ratio, ratio); pen.font = "12px sans-serif"; pen.textBaseline = "middle";
+  return [pen, width];
+}
+
+export function recording(name, form, code) {
+  if (!LOAD[name]) return "";
+  const box = h("section", { class: "recording" }, h("h3", { text: t("Recorded on a real 780M", "真机上录下来的") }));
+  if (form.lanes !== 32) { box.append(h("p", { text: t("This example was recorded with waves of 32. Switch the wave size to see it.", "这个例子是用 32 宽的波次录的。把波次宽度换成 32 就能看到。") })); return box; }
+  LOAD[name]().then(({ default: trace }) => fill(trace)).catch(() => box.append(h("p", { text: t("The recording could not be loaded.", "录像没有读出来。") })));
+
+  function fill(trace) {
+    const groups = 512, threads = form.local.reduce((a, b) => a * b, 1), clock = trace.clock_mhz * 1e6;
+    const waves = trace.waves.map(([from, to, wgp, simd, slot]) => ({ from, to, wgp, simd: simdOf(simd), slot }));
+    const model = play(code, follow(code, { lanes: 32, threads, groups, setup: setupOf(name, threads, groups, "mixed") }).waves, { lanes: 32, threads, level: "DRAM", vgprs: form.stats.vgprs, lds: form.stats.lds, clock });
+    const wide = Math.max(trace.cycles, model.cycles), PIECES = 300;
+    const real = filled(trace.waves, wide, PIECES), ours = filled(model.waves.map(({ start, end }) => [start, end]), wide, PIECES);
+    const places = Array.from({ length: 384 }, () => []);
+    for (const wave of waves) places[(wave.wgp * 4 + wave.simd) * 16 + wave.slot].push(wave);
+    const detail = trace.detail.waves.map(({ wave, parts, steps }) => {
+      const last = steps.at(-1)[0] + 1, end = waves[wave].to;
+      const mine = parts.map(([from, to, state]) => ({ from, to: Math.min(to, last), state })).filter(({ from, to }) => to > from);
+      return { ...waves[wave], parts: end > last ? [...mine, { from: last, to: end, state: "store" }] : mine, steps };
+    });
+    const seen = [trace.detail.wgp, simdOf(trace.detail.simd)];
+    let time = Math.round(trace.cycles * 0.3), slot = 0, span = 1000;
+
+    const strip = h("canvas", { class: "overview", tabindex: 0, role: "slider", "aria-label": t("Time in the recording", "录像里的时间"), "aria-valuemin": 0, "aria-valuemax": trace.cycles });
+    const map = h("canvas", { class: "map", role: "img", "aria-label": t("Which wave slots were taken", "哪些波次位上有波次") });
+    const rows = h("canvas", { class: "gantt", role: "img", "aria-label": t("The waves of the SIMD that was recorded in detail", "录得最细的那个 SIMD 上的波次") });
+    const say = h("p", { class: "now", role: "status" });
+    const LEFT = 34, ROW = 17;
+
+    const draw = () => {
+      if (!strip.clientWidth) return;
+      time = Math.max(0, Math.min(trace.cycles, time));
+      strip.setAttribute("aria-valuenow", Math.round(time)); strip.setAttribute("aria-valuetext", t(`cycle ${Math.round(time)}`, `第 ${Math.round(time)} 个周期`));
+      const [pen, width] = pencil(strip, 90), y = (n) => 86 - (n / 384) * 80;
+      pen.fillStyle = "#2b2925"; pen.fillRect(0, 0, width, 90);
+      pen.fillStyle = "#ffd035"; real.forEach((n, i) => pen.fillRect((i / PIECES) * width, y(n), width / PIECES + 0.6, 90 - y(n)));
+      pen.strokeStyle = "#7f9bff"; pen.lineWidth = 3; pen.beginPath(); ours.forEach((n, i) => pen.lineTo(((i + 0.5) / PIECES) * width, y(n))); pen.stroke();
+      pen.fillStyle = "#fff"; pen.fillRect((time / wide) * width - 1, 0, 3, 90);
+
+      // 24 SIMDs of 16 slots, drawn as 6 WGPs.
+      const across = map.clientWidth > 560 ? 6 : 3, one = map.clientWidth / across, cell = Math.min(11, (one - 26) / 16), high = 4 * cell + 34, [ink] = pencil(map, high * (6 / across));
+      let on = 0;
+      for (let wgp = 0; wgp < 6; ++wgp) {
+        const x = (wgp % across) * one, top = Math.floor(wgp / across) * high;
+        ink.fillStyle = "#cfc8b4"; ink.fillText(`WGP ${wgp}`, x, top + 8);
+        for (let simd = 0; simd < 4; ++simd) for (let n = 0; n < 16; ++n) {
+          const wave = latest(places[(wgp * 4 + simd) * 16 + n], time, "from"), live = wave && time < wave.to, here = wgp === seen[0] && simd === seen[1];
+          if (live) ++on;
+          const exact = live && here ? detail.find((other) => other.slot === n && other.from <= time && time < other.to) : null, state = exact && latest(exact.parts, time, "from")?.state;
+          ink.fillStyle = state ? KINDS[STATES[state][0]].colour : live ? "#b5a56b" : "#3a362e";
+          ink.fillRect(x + simd * (4 * cell + 5) + (n % 4) * cell, top + 20 + Math.floor(n / 4) * cell, cell - 1.5, cell - 1.5);
+        }
+        if (wgp === seen[0]) { ink.strokeStyle = "#fff"; ink.lineWidth = 1.5; ink.strokeRect(x + seen[1] * (4 * cell + 5) - 2, top + 18, 4 * cell + 2.5, 4 * cell + 2.5); }
+      }
+
+      const [brush, room] = pencil(rows, 16 * ROW), from = time - span * 0.35, scale = (room - LEFT) / span, at = (cycle) => LEFT + (cycle - from) * scale;
+      brush.save(); brush.beginPath(); brush.rect(LEFT, 0, room - LEFT, 16 * ROW); brush.clip();
+      for (let n = 0; n < 16; ++n) {
+        brush.fillStyle = "#2b2925"; brush.fillRect(Math.max(LEFT, at(0)), n * ROW, at(trace.cycles) - Math.max(LEFT, at(0)), ROW - 3);
+        // Waves of this SIMD that were not kept in detail.
+        brush.fillStyle = "#6f684f"; for (const wave of places[(seen[0] * 4 + seen[1]) * 16 + n]) brush.fillRect(at(wave.from), n * ROW, (wave.to - wave.from) * scale, ROW - 3);
+      }
+      for (const wave of detail) {
+        if (wave.to < from || wave.from > from + span) continue;
+        for (const part of wave.parts) { brush.fillStyle = KINDS[STATES[part.state][0]].colour; brush.fillRect(at(part.from), wave.slot * ROW, Math.max(0.7, (part.to - part.from) * scale), ROW - 3); }
+        if (scale > 0.5) { brush.fillStyle = "#161512"; for (const [cycle] of wave.steps) brush.fillRect(at(cycle), wave.slot * ROW + 9, 1, 5); }
+        brush.fillStyle = "#fff"; brush.fillRect(at(wave.from) - 1, wave.slot * ROW, 2, ROW - 3);
+      }
+      brush.fillStyle = "#fff"; brush.fillRect(at(time) - 1, 0, 2, 16 * ROW); brush.restore();
+      for (let n = 0; n < 16; ++n) { brush.fillStyle = n === slot ? "#ffd035" : "#cfc8b4"; brush.fillText(`${n === slot ? "▸" : ""}${n}`, n === slot ? 0 : 10, n * ROW + 7); }
+
+      const mine = detail.find((wave) => wave.slot === slot && wave.from <= time && time < wave.to), step = mine?.steps.findLast(([cycle]) => cycle <= time), state = mine && latest(mine.parts, time, "from")?.state;
+      say.replaceChildren(h("b", { text: t(`Cycle ${number(time)}, ${on} of 384 slots taken. `, `第 ${number(time)} 个周期，384 个波次位用了 ${on} 个。`) }), mine ? t(`Slot ${slot}: ${STATES[state][1]()}${step ? ". Last instruction: " : "."}`, `波次位 ${slot}：${STATES[state][1]()}${step ? "。上一条指令：" : "。"}`) : t(`Nothing recorded in slot ${slot} now.`, `波次位 ${slot} 现在没有录到指令。`), mine && step ? h("code", { text: code[step[1]].text }) : "");
+    };
+    const go = (cycle) => { time = cycle; draw(); };
+    const seek = (event) => { const area = strip.getBoundingClientRect(); go(((event.clientX - area.left) / area.width) * wide); };
+    strip.addEventListener("pointerdown", (event) => { strip.setPointerCapture(event.pointerId); seek(event); });
+    strip.addEventListener("pointermove", (event) => { if (event.buttons) seek(event); });
+    strip.addEventListener("keydown", (event) => { const way = { ArrowLeft: -1, ArrowRight: 1, PageUp: -100, PageDown: 100 }[event.key]; if (way) { event.preventDefault(); go(Math.floor(time) + way); } });
+    let start = null;
+    rows.addEventListener("pointerdown", (event) => { rows.setPointerCapture(event.pointerId); start = { x: event.clientX, time, moved: false }; });
+    rows.addEventListener("pointermove", (event) => { if (!start || (!start.moved && Math.abs(event.clientX - start.x) < 5)) return; start.moved = true; go(start.time - ((event.clientX - start.x) / (rows.clientWidth - LEFT)) * span); });
+    rows.addEventListener("pointercancel", () => { start = null; });
+    rows.addEventListener("pointerup", (event) => {
+      if (start && !start.moved) { const area = rows.getBoundingClientRect(), x = event.clientX - area.left - LEFT; slot = Math.max(0, Math.min(15, Math.floor((event.clientY - area.top) / ROW))); go(x > 0 ? time - span * 0.35 + (x / (area.width - LEFT)) * span : time); }
+      start = null;
+    });
+
+    const off = model.cycles / trace.cycles - 1, percent = `${Math.abs(off * 100).toFixed(0)} %`;
+    const most = (list) => Math.round(Math.max(...list)), row = (what, a, b) => h("tr", {}, h("th", { scope: "row", text: what }), h("td", { text: number(a) }), h("td", { text: number(b) }));
+    box.append(
+      h("p", { text: t("A thread trace of the third of five equal dispatches: 512 workgroups, waves of 32. Drag either picture.", "五次相同的 dispatch 里第三次的线程跟踪：512 个工作组，波次宽 32。两张图都可以拖动。") }),
+      h("div", { class: "dark" }, strip,
+        h("p", { class: "key" }, h("span", {}, h("i", { style: "background:#ffd035" }), t("waves on the GPU, recorded", "GPU 上的波次，录到的")), h("span", {}, h("i", { style: "background:#7f9bff;height:3px;vertical-align:middle" }), t("the model, same clock, data in DRAM", "模型，同样的时钟，数据在内存"))),
+        map, say, rows,
+        h("p", { class: "key" }, Object.values(STATES).map(([kind, words]) => h("span", {}, h("i", { style: `background:${KINDS[kind].colour}` }), words()))),
+        h("p", { class: "small light", text: t(`WGP ${seen[0]}, SIMD ${seen[1]} (white frame). The hardware records single instructions on one SIMD only, elsewhere just the start and end of each wave. Dark ticks are instructions. Click a row to read them.`, `WGP ${seen[0]}，SIMD ${seen[1]}（白框）。硬件只在一个 SIMD 上录下每条指令，别处只有每个波次的开始和结束。深色小竖线是一条条指令，点一行就能读到。`) })),
+      h("div", { class: "scroll" }, h("table", { class: "plain" }, h("thead", {}, h("tr", {}, ["", t("Recorded", "录到的"), t("Model", "模型")].map((text) => h("th", { scope: "col", text })))),
+        h("tbody", {}, row(t("Cycles of the dispatch", "整个 dispatch 的周期"), trace.cycles, model.cycles), row(t("Cycles of a typical wave", "一个典型波次的周期"), median(waves.map(({ from, to }) => to - from)), median(model.waves.map(({ start, end }) => end - start))), row(t("Most waves at once", "同时最多几个波次"), most(real), most(ours))))),
+      h("p", {}, h("b", { text: off < 0 ? t(`The model is ${percent} too fast. `, `模型快了 ${percent}。`) : t(`The model is ${percent} too slow. `, `模型慢了 ${percent}。`) }),
+        Math.abs(off) <= 0.16 ? t("That is close enough to trust its picture.", "这么近，它画的过程可以信。") : off > 0 ? t("It lets every byte come from DRAM, while in the recording a part was probably still in the caches from the dispatch before.", "它让每个字节都从内存来，而录像里很可能有一部分还留在上一次 dispatch 的缓存里。") : t("Read its times here with care. Random reads bring whole lines of 128 bytes, and the model counts only the bytes that are used.", "这里的时间要小心看。随机读取会搬来整行 128 字节，而模型只算用到的字节。")),
+      h("p", { class: "small", text: t(`The clock was held at ${trace.clock_mhz} MHz, about a third of the usual, so memory looks faster in cycles than it normally is. A trace does not say to which workgroup a wave belongs, or which lanes were on. Mesa 26.3.3, ${"2026-12-27"}.`, `时钟固定在 ${trace.clock_mhz} MHz，约为平时的三分之一，所以按周期算，内存显得比平时快。线程跟踪不记录波次属于哪个工作组，也不记录开着哪些通道。Mesa 26.3.3，${"2026-12-27"}。`) }));
+    new ResizeObserver(draw).observe(strip);
+  }
+  return box;
+}

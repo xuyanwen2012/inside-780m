@@ -81,10 +81,11 @@ test("every wave has a place, no slot holds two, and its time has no gaps", () =
 test("the dispatcher does what thread traces showed", () => {
   const share = run(forms.find((one) => one.name === "share" && one.lanes === 32), {}, 256), odd = run(forms.find((one) => one.name === "odd" && one.lanes === 32), {}, 256);
   assert.deepEqual(share.waves.slice(0, 4).map(({ start, wgp, simd }) => [start, wgp, simd]), [[0, 0, 0], [1, 0, 1], [2, 1, 0], [3, 1, 1]]); // with shared memory
-  assert.deepEqual(odd.waves.slice(0, 4).map(({ start }) => start), [0, 4, 8, 12]); // without
+  assert.deepEqual(odd.waves.slice(0, 4).map(({ start }) => start), [0, 1, 2, 3]); // and without
   assert.deepEqual(share.waves.slice(12, 14).map(({ wgp, simd }) => [wgp, simd]), [[0, 2], [0, 3]]); // the second round takes the other CU
   for (const { waves } of [share, odd]) for (let i = 0; i < waves.length; i += 2) assert.deepEqual([waves[i].wgp, waves[i].simd >> 1], [waves[i + 1].wgp, waves[i + 1].simd >> 1], "a group on two CUs");
   const one = parse("\tv_mov_b32_e32 v1, v0\n\ts_endpgm").code, single = play(one, follow(one, { lanes: 32, threads: 32, groups: 24 }).waves, { lanes: 32, threads: 32 });
+  assert.deepEqual(single.waves.slice(0, 4).map(({ start }) => start), [0, 4, 8, 12]); // groups of a single wave
   assert.deepEqual(single.waves.slice(0, 4).map(({ wgp, simd }) => [wgp, simd]), [[0, 0], [0, 1], [1, 0], [1, 1]]);
   // Shared memory: as many groups at once on a CU as fit into its 64 KiB.
   for (const [lds, groups] of [[8192, 8], [12288, 5], [20480, 3], [32768, 2], [37888, 1]]) {
@@ -109,6 +110,24 @@ test("with data in DRAM the model takes about as long as the hardware", () => {
   }
 });
 
+test("the model stays close to the thread traces", async () => {
+  // How far the length of the dispatch may be off. chase and matmul are not close, and the page says so.
+  for (const [name, off] of Object.entries({ axpy: 0.28, poly: 0.12, together: 0.16, share: 0.15, branch: 0.1, odd: 0.17, escape: 0.1 })) {
+    const { default: trace } = await import(`../web/data/traces/${name}.js`), one = forms.find((other) => other.name === name && other.lanes === 32);
+    near(run(one, { level: "DRAM", clock: trace.clock_mhz * 1e6 }, 512).cycles, trace.cycles, off, name);
+  }
+});
+
+test("the traces fit the examples", async () => {
+  for (const one of forms.filter(({ lanes }) => lanes === 32)) {
+    const { default: trace } = await import(`../web/data/traces/${one.name}.js`), slots = {};
+    assert.equal(trace.waves.length, 512 * Math.ceil(one.threads / 32), one.name);
+    for (const [from, to, wgp, simd, slot] of trace.waves) { assert.ok(from < to && to <= trace.cycles && wgp < 6 && simd < 4 && slot < 16, one.name); (slots[[wgp, simd, slot]] ??= []).push([from, to]); }
+    for (const list of Object.values(slots)) list.sort((a, b) => a[0] - b[0]).forEach(([from], i) => assert.ok(!i || from >= list[i - 1][1], `${one.name}: two waves in one slot`));
+    for (const { steps } of trace.detail.waves) assert.ok(steps.every(([, at]) => at < one.code.length) && one.code[steps.at(-1)[1]].op === "s_endpgm", one.name);
+  }
+});
+
 const chain = (line, copies) => parse(`\t${line}\n`.repeat(copies) + "\ts_endpgm").code;
 /** Cycles of one copy, like tools/gpu-counters/cycles.py of radeon-780m: the difference of 16 and 64 copies on one SIMD. */
 const cost = (line, waves, lanes = 32) => {
@@ -126,7 +145,7 @@ test("the model gives the cycles that cycles.py measured", () => {
 test("a chain of loads takes one wait each", () => {
   for (const level of ["L0", "GL1", "L2", "DRAM"]) {
     const [slow, fast] = ["chase", "together"].map((name) => { const one = forms.find((other) => other.name === name && other.lanes === 32); return run(one, { level }, 1).waves[0].end; });
-    assert.ok(slow > 4 * CHIP.wait[level] && slow < 4 * CHIP.wait[level] + 300, `${level}: ${slow}`);
+    assert.ok(slow > 4 * CHIP.wait[level] && slow < 4 * CHIP.wait[level] + 400, `${level}: ${slow}`);
     assert.ok(fast < slow, `${level}: ${fast}`);
   }
 });

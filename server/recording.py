@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Turns a thread trace of the 780M (.rgp) into the JSON that the page plays: where and when every wave ran.
+"""Turns a thread trace of the 780M (.rgp) into the data that the page plays: where and when every wave ran.
 
-    recording.py FILE.rgp OUT.json [--dispatch N] [--lanes 32] [--clock 938] [--detail 48] [--tools ~/Desktop/radeon-780m/tools/gpu-counters]
+    recording.py FILE.rgp OUT.js [--dispatch N] [--lanes 32] [--clock 938] [--detail 48] [--tools ~/Desktop/radeon-780m/tools/gpu-counters]
 
 Reading and decoding is done by rgp_report.py in --tools, and by AMD's trace decoder. The result:
 
@@ -132,7 +132,7 @@ def main() -> None:
     result = recording(rgp_report, args.rgp.read_bytes(), args.dispatch, args.detail)
     result["lanes"] = result["lanes"] or args.lanes or sys.exit("give --lanes: the code does not show it")
     result["clock_mhz"] = args.clock or result["clock_mhz"]
-    args.out.write_text(json.dumps(result, separators=(",", ":")) + "\n")
+    args.out.write_text(f"export default {json.dumps(result, separators=(',', ':'))};\n")
 
 
 if __name__ == "__main__":

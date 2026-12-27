@@ -6,6 +6,7 @@ import { UNITS, explain } from "./isa.js";
 import { coloured } from "./code.js";
 import { assemble, asFloat, halfToFloat, ones, runGroup } from "./emulate.js";
 import { PATTERNS, setupOf } from "./inputs.js";
+import { recording } from "./recording.js";
 import { TIMED } from "../data/timed.js";
 import { BUCKETS, during, follow, latest, measure, play, stepAt } from "./gpu.js";
 
@@ -272,7 +273,7 @@ export function watch(name, form, program, params) {
     route.replaceChildren(...[[t("Dispatch", "Dispatch"), t(`${run.groups} workgroups`, `${run.groups} 个工作组`)], [t("Workgroup", "工作组"), wave.group], [t("Wave (warp, subgroup)", "波次（warp、subgroup）"), t(`${wave.inGroup} of ${run.perGroup}`, `${wave.inGroup}，共 ${run.perGroup} 个`)], [t("WGP (≈ SM)", "WGP（≈ SM）"), wgp], ["SIMD", simd], [t("Slot", "波次位"), slot], [t("Threads on its lanes", "通道上的线程"), `${first}–${end}`]].map(([label, value]) => h("li", {}, h("span", { text: label }), h("b", { text: value }))));
     const on = at >= 0 ? ones(wave.low[at]) + (lanes === 64 ? ones(wave.high[at]) : 0) : 0, there = ones(wave.low[0]) + (lanes === 64 ? ones(wave.high[0]) : 0);
     nowText.replaceChildren(h("b", { text: time < wave.start ? t("Not started yet. ", "还没开始。") : time >= wave.end ? t("This wave is done. ", "这个波次做完了。") : `${KINDS[part?.kind ?? "issue"].name()}${t(". ", "。")}` }),
-      time < wave.start ? t(`The dispatcher places it in cycle ${number(wave.start)}.`, `派发器在第 ${number(wave.start)} 个周期把它放上来。`) : time >= wave.end ? t("Its slot waits for the next one.", "它的位置在等下一个波次。") : `${explain(one)} ${t(`${on} of ${lanes} lanes are on`, `${lanes} 条通道开着 ${on} 条`)}${there < lanes ? t(`, ${lanes - there} have no thread`, `，${lanes - there} 条没有线程`) : ""}${t(".", "。")}`);
+      time < wave.start ? t(`The dispatcher places it in cycle ${number(wave.start)}.`, `派发器在第 ${number(wave.start)} 个周期把它放上来。`) : time >= wave.end ? t("Its slot waits for the next one.", "它的位置在等下一个波次。") : part?.kind === "launch" ? t("The dispatcher has placed it. The first instruction follows after 58 cycles.", "派发器已经把它放上来，58 个周期后执行第一条指令。") : `${explain(one)} ${t(`${on} of ${lanes} lanes are on`, `${lanes} 条通道开着 ${on} 条`)}${there < lanes ? t(`, ${lanes - there} have no thread`, `，${lanes - there} 条没有线程`) : ""}${t(".", "。")}`);
     const line_ = list.children[one.at];
     list.querySelector(".here")?.classList.remove("here");
     if (time >= wave.start && time < wave.end) line_.classList.add("here");
@@ -363,8 +364,8 @@ export function watch(name, form, program, params) {
     where.replaceChildren(h("h4", { text: t("Where the 768 lanes spent their time", "768 条通道的时间花在哪里") }), h("div", { class: "split", role: "img", "aria-label": pieces.map(([key, words]) => `${words} ${percent(share[key])}`).join(", ") }, pieces.map(([key, , tone]) => h("i", { style: `flex:${share[key]};background:${tone}` }))),
       h("p", { class: "key" }, pieces.map(([key, words, tone]) => h("span", {}, h("i", { style: `background:${tone}` }), `${percent(share[key])} ${words}`))));
     const units = [["valu", t("the vector units", "向量单元")], ["vmem", t("the load/store units", "取数单元")], ["lds", t("shared memory", "共享内存")], ["dram", t("the DRAM bandwidth", "内存带宽")], ["launch", t("the dispatcher", "派发器")]].sort((a, b) => full[b[0]] - full[a[0]]), [top, topName] = units[0];
-    const wait = Object.entries(reasons).filter(([kind]) => ["memory", "shared", "barrier", "result", "unit"].includes(kind)).sort((a, b) => b[1] - a[1])[0];
-    const advice = { valu: t("Only less arithmetic makes it faster, or keeping more lanes on.", "要更快只能少算，或者让更多通道开着。"), vmem: t("Fewer or wider loads and stores make it faster.", "要更快，就少发几条读写，或者每条搬得更宽。"), lds: t("Fewer accesses to shared memory make it faster.", "要更快，就少访问共享内存。"), launch: t("It starts one wave every 4 cycles, and these waves are done so soon that the slots never fill up. Fewer, longer waves make better use of the GPU.", "它每 4 个周期才放一个波次，而这些波次很快就做完，位置一直放不满。波次少一些、长一些，GPU 才用得满。"), dram: t("Only moving fewer bytes makes it faster. Adding waves does not.", "要更快只能少搬字节，加波次没有用。") }[top];
+    const wait = Object.entries(reasons).filter(([kind]) => ["memory", "shared", "barrier", "result", "unit", "store"].includes(kind)).sort((a, b) => b[1] - a[1])[0];
+    const advice = { valu: t("Only less arithmetic makes it faster, or keeping more lanes on.", "要更快只能少算，或者让更多通道开着。"), vmem: t("Fewer or wider loads and stores make it faster.", "要更快，就少发几条读写，或者每条搬得更宽。"), lds: t("Fewer accesses to shared memory make it faster.", "要更快，就少访问共享内存。"), launch: t(`It starts one wave ${run.placing > run.waves.length ? "every 4 cycles" : "per cycle"}, and these waves are done so soon that the slots never fill up. Fewer, longer waves make better use of the GPU.`, `它每${run.placing > run.waves.length ? " 4 个" : "个"}周期才放一个波次，而这些波次很快就做完，位置一直放不满。波次少一些、长一些，GPU 才用得满。`), dram: t("Only moving fewer bytes makes it faster. Adding waves does not.", "要更快只能少搬字节，加波次没有用。") }[top];
     verdict.textContent = full[top] > 0.6 ? t(`The limit is ${topName}, busy ${percent(full[top])} of the time. ${advice}`, `瓶颈是${topName}，${percent(full[top])} 的时间在忙。${advice}`)
       : full.slots < 0.45 && run.groups * run.perGroup < CHIP.simds * run.perSimd ? t("The GPU is not full: there are fewer waves than slots. Add workgroups.", "GPU 没有放满：波次比位置少。多加些工作组试试。")
       : run.perSimd < Math.min(CHIP.slots, run.plan.perSimd) ? t(`No unit is full. Waves spend ${percent(wait[1])} of their time ${KINDS[wait[0]].name()}. Allow more waves on each SIMD and see whether they fill the gaps.`, `没有哪个单元是满的。波次有 ${percent(wait[1])} 的时间在“${KINDS[wait[0]].name()}”。让每个 SIMD 多放几个波次，看能不能填上空当。`)
@@ -406,7 +407,7 @@ export function watch(name, form, program, params) {
   let waiting = 0; // sliders ask for many runs, only the last one counts
   const soon = () => { clearTimeout(waiting); waiting = setTimeout(again, 120); };
 
-  const legend = h("p", { class: "key" }), retell = () => legend.replaceChildren(...(mode === "state" ? ["valu", "lds", "vmem", "memory", "shared", "barrier", "result", "unit"].map((kind) => [colour(kind), KINDS[kind].name()]) : mode === "group" ? [["#ffd035", t("cells of one colour on one WGP belong to one workgroup (8 colours take turns)", "同一个 WGP 上同色的格子属于同一个工作组（8 种颜色轮流用）")]] : [["#ffd035", t("all lanes on", "通道全开")], [YELLOW[5], t("few lanes on", "只开着几条")], [OFF, t("none on", "一条都没开")]]).map(([tone, words]) => h("span", {}, h("i", { style: `background:${tone}` }), words)));
+  const legend = h("p", { class: "key" }), retell = () => legend.replaceChildren(...(mode === "state" ? ["valu", "lds", "vmem", "memory", "shared", "barrier", "result", "unit", "launch", "store"].map((kind) => [colour(kind), KINDS[kind].name()]) : mode === "group" ? [["#ffd035", t("cells of one colour on one WGP belong to one workgroup (8 colours take turns)", "同一个 WGP 上同色的格子属于同一个工作组（8 种颜色轮流用）")]] : [["#ffd035", t("all lanes on", "通道全开")], [YELLOW[5], t("few lanes on", "只开着几条")], [OFF, t("none on", "一条都没开")]]).map(([tone, words]) => h("span", {}, h("i", { style: `background:${tone}` }), words)));
   retell();
   if (!renew()) return h("p", { class: "note", text: t("Not even one workgroup fits on a WGP, so it cannot run.", "一个 WGP 连一个工作组都放不下，所以跑不了。") });
 
@@ -434,9 +435,9 @@ export function watch(name, form, program, params) {
       route, nowText, h("div", { class: "columns" }, source, list),
       h("div", { class: "row between sub" }, h("h3", { text: t(`Its ${lanes} lanes and their registers`, `它的 ${lanes} 条通道和寄存器`) }), halves), table, laneNote,
       h("h4", { text: t("Every instruction of this wave, lane by lane", "这个波次的每条指令，每条通道") }), raster, h("p", { class: "small light", text: t("Left to right: instructions in the order they run. Top to bottom: lanes. Red: switched off. Click to go there.", "从左到右是执行的顺序，从上到下是通道。红色是关掉的。点一下就跳过去。") })),
-    totals, where, verdict, reality,
+    totals, where, verdict, recording(name, form, code), reality,
     h("p", { class: "small", text: traces.exact
-      ? t("What is real: the machine code, the values in the lanes and which lanes are on, because the page executes the code. The waits and unit widths were measured on a 780M. What is a model: how the dispatcher and the schedulers choose (the dispatcher follows rules seen in thread traces), that all data comes from the level you picked, and that caches never miss in between. It is not a recording of the hardware.", "哪些是真的：机器码、通道里的数、哪些通道开着，因为页面真的执行了这段代码；等待和各单元的宽度是在 780M 上实测的。哪些是模型：派发器和调度器怎样挑选（派发器照着线程录像里看到的规律），所有数据都来自你选的那一级。它不是真机的录像。")
+      ? t("What is real: the machine code, the values in the lanes and which lanes are on, because the page executes the code. The waits and unit widths were measured on a 780M. What is a model: how the dispatcher and the schedulers choose (the dispatcher follows rules seen in thread traces), that all data comes from the level you picked, and that caches never miss in between. The recording above is from the hardware.", "哪些是真的：机器码、通道里的数、哪些通道开着，因为页面真的执行了这段代码；等待和各单元的宽度是在 780M 上实测的。哪些是模型：派发器和调度器怎样挑选（派发器照着线程录像里看到的规律），所有数据都来自你选的那一级。真机的录像在上面。")
       : t("This is a model, not a recording of the hardware. The machine code is real, the waits and unit widths were measured on a 780M. It assumes that every if is entered, that every loop runs as often as you say, and that all data comes from the level you picked.", "这是模型，不是真机的录像。机器码是真的，等待和各单元的宽度是在 780M 上实测的。它假设每个 if 都走进去，循环圈数由你设定，所有数据都来自你选的那一级。") }));
   const level = node.querySelector(".far h4");
   const redraw = draw; // the heading of the memory column follows the choice

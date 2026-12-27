@@ -8,6 +8,16 @@ import { path } from "./isa.js";
 const DRAM_CYCLE = CHIP.dram / CHIP.clock; // bytes a cycle for the whole GPU
 const LOAD_CYCLE = 256 / 3.8; // bytes a cycle for the load unit of a CU: 3.8 cycles for 64 lanes of 4 bytes
 const LDS_CYCLE = 128; // bytes a cycle for the two SIMDs of a CU
+// Seen in the thread traces of the examples (web/data/traces), in cycles from one instruction to the next of the same wave:
+const START = 58; // from the launch of a wave to its first instruction
+const TO_MEMORY = 17; // a vector result until it can be the address or data of a load or store
+const TO_SCALAR = 17; // a comparison of the vector unit until the scalar unit can read it
+const FROM_SCALAR = 9; // a scalar result until a scalar load can use it, and EXEC until the next instruction
+const AFTER_LOAD = 7; // a load or store until the next vector instruction
+const JUMP = 10; // a jump that is taken
+const STORED = 232; // a wave keeps its slot until its stores are done
+// The waits in CHIP were measured as a chain, where each round also computes an address.
+const CHAIN = TO_MEMORY + 1;
 export const BUCKETS = 600;
 
 /** Which instructions every wave executes, and with which lanes. `setup`: see runGroup. Without it every if is entered. */
@@ -29,20 +39,21 @@ export function follow(code, { lanes, threads, groups, setup, trips = 4 }) {
  * Every wave gets its place, its start and end, `times` (when each step was issued), `back` (when its result was there)
  * and `parts` (what it was doing).
  */
-export function play(code, traces, { lanes, threads, level = "L2", slots = CHIP.slots, vgprs = 16, lds = 0, simds = CHIP.simds }) {
+export function play(code, traces, { lanes, threads, level = "L2", slots = CHIP.slots, vgprs = 16, lds = 0, simds = CHIP.simds, clock = CHIP.clock }) {
+  const dramCycle = CHIP.dram / clock;
   const perGroup = Math.ceil(threads / lanes), groups = traces.length / perGroup, wide = lanes / 32;
   const plan = fit({ vgprs, lds, local: threads, lanes, groups });
-  const perSimd = Math.min(slots, plan.perSimd), perCu = Math.min(plan.limits.shared, plan.limits.groups) / 2;
+  const perSimd = Math.min(slots, plan.perSimd), perCu = plan.limits.shared / 2;
   const places = Array.from({ length: simds }, (_, i) => ({ wgp: Math.floor(i / 4), simd: i % 4, waves: [], free: Array.from({ length: perSimd }, (_, n) => n), wake: Infinity, valu: 0, salu: 0 }));
   const cus = Array.from({ length: Math.ceil(simds / 2) }, (_, i) => ({ groups: 0, simds: places.slice(2 * i, 2 * i + 2), smem: 0, lds: 0, vmem: 0 }));
   if (perGroup > perSimd * cus[0].simds.length || !perCu) return null;
   // Seen in thread traces: groups go round the WGPs, one to each, or two if they have a single wave. The next round takes
-  // the other CU. A wave starts every 4 cycles, or every cycle in groups of several waves with shared memory. The place of
+  // the other CU. A wave starts every cycle, or every 4 cycles if groups have a single wave. The place of
   // a group is taken again 38 cycles after its last wave has ended.
   const each = perGroup === 1 ? 2 : 1, half = Math.ceil(cus.length / 2);
   const round = [0, 1].flatMap((cu) => Array.from({ length: half * each }, (_, i) => cus[2 * Math.floor(i / each) + cu])).filter(Boolean);
-  const pace = lds && perGroup > 1 ? 1 : 4, refill = 38, leaving = [];
-  const waves = traces.map((trace, id) => ({ id, group: Math.floor(id / perGroup), inGroup: id % perGroup, ...trace, times: new Uint32Array(trace.steps.length), back: new Uint32Array(trace.steps.length), parts: [], step: 0, next: 0, ready: {}, vm: [], lgkm: [], arrived: -1, start: -1, end: -1 }));
+  const pace = perGroup > 1 ? 1 : 4, refill = 38, leaving = [];
+  const waves = traces.map((trace, id) => ({ id, group: Math.floor(id / perGroup), inGroup: id % perGroup, ...trace, times: new Uint32Array(trace.steps.length), back: new Uint32Array(trace.steps.length), parts: [], step: 0, next: 0, ready: {}, toMemory: {}, toScalar: {}, vector: 0, stored: 0, vm: [], lgkm: [], arrived: -1, start: -1, end: -1 }));
   const vector = [], flights = [], alive = new Int32Array(groups).fill(perGroup);
   const busy = { valu: 0, salu: 0, lds: 0, vmem: 0, smem: 0 };
   let placed = 0, turn = 0, launch = 0, memory = 0, finished = 0, last = 0, bytes = 0, placing = 0;
@@ -74,9 +85,10 @@ export function play(code, traces, { lanes, threads, level = "L2", slots = CHIP.
       for (let n = 0; n < perGroup; ++n) {
         const simd = home.simds.reduce((best, one) => (one.free.length > best.free.length ? one : best));
         const wave = waves[placed * perGroup + n], start = now + n * pace;
-        Object.assign(wave, { wgp: simd.wgp, simd: simd.simd, slot: simd.free.sort((a, b) => a - b).shift(), start, next: start });
+        Object.assign(wave, { wgp: simd.wgp, simd: simd.simd, slot: simd.free.sort((a, b) => a - b).shift(), start, next: start + START });
+        say(wave, start, start + START, "launch");
         simd.waves.push(wave);
-        simd.wake = Math.min(simd.wake, start);
+        simd.wake = Math.min(simd.wake, start + START);
       }
       ++placed;
       placing += perGroup * pace;
@@ -107,7 +119,9 @@ export function play(code, traces, { lanes, threads, level = "L2", slots = CHIP.
         const open = list.filter((time) => time > now).sort((a, b) => b - a);
         if (open.length > left) hold(open[left], counter === "vmcnt" ? "memory" : "shared");
       }
-      for (const register of one.reads) hold(wave.ready[register] ?? 0, "result");
+      const slow = one.unit === "vmem" || one.unit === "lds" ? wave.toMemory : one.unit === "salu" || one.unit === "smem" ? wave.toScalar : null;
+      for (const register of one.reads) hold(Math.max(wave.ready[register] ?? 0, slow?.[register] ?? 0), "result");
+      if (one.unit === "valu") hold(wave.vector, "unit");
       for (const register of one.writes) hold(wave.ready[register] ?? 0, "result");
       if (isUnit) {
         if (freeAt(one.unit) > now) hold(Math.ceil(freeAt(one.unit)), "unit");
@@ -128,25 +142,29 @@ export function play(code, traces, { lanes, threads, level = "L2", slots = CHIP.
         if (one.unit === "valu") {
           takes = one.matrix ? CHIP.matrixBusy : (one.trans ? 4 : 1) * wide;
           for (const register of one.writes) wave.ready[register] = wave.back[step] = now + (one.matrix ? CHIP.matrixWait : takes + 4);
+          for (const register of one.writes) wave.toMemory[register] = now + takes + TO_MEMORY - 1, wave.toScalar[register] = now + TO_SCALAR;
           here.valu = now + takes;
           vector.push({ from: now, to: now + takes, wave: wave.id, step, at: one.at, on: one.matrix ? lanes : on });
         } else if (one.unit === "salu") {
-          for (const register of one.writes) wave.ready[register] = now + 1;
+          for (const register of one.writes) { wave.ready[register] = now + 1; wave.toMemory[register] = 0; wave.toScalar[register] = 0; }
+          if (code[wave.steps[step + 1]]?.unit === "smem") for (const register of one.writes) wave.toScalar[register] = now + FROM_SCALAR;
           here.salu = now + 1;
         } else if (one.unit === "smem") {
-          wave.lgkm.push((wave.back[step] = now + CHIP.smemWait));
+          wave.lgkm.push((wave.back[step] = now + CHIP.smemWait - FROM_SCALAR - 1));
           home.smem = now + 1;
         } else if (one.unit === "lds") {
           takes = size / LDS_CYCLE;
-          wave.lgkm.push((wave.back[step] = Math.ceil(now + CHIP.ldsWait + takes - 1)));
+          wave.lgkm.push((wave.back[step] = Math.ceil(now + CHIP.ldsWait - CHAIN + takes - 1)));
           home.lds = Math.max(now, home.lds) + takes;
         } else {
           takes = size / LOAD_CYCLE;
           home.vmem = Math.max(now, home.vmem) + takes;
           let leave = now;
           const moves = wave.bytes ? wave.bytes[step] : on * (one.words ?? 1) * 4;
-          if (level === "DRAM") { leave = Math.max(now, memory); memory = leave + moves / DRAM_CYCLE; bytes += moves; }
-          const back = (wave.back[step] = Math.round(leave + CHIP.wait[level]));
+          if (level === "DRAM") { leave = Math.max(now, memory); memory = leave + moves / dramCycle; bytes += moves; }
+          const back = (wave.back[step] = Math.round(leave + (one.load ? CHIP.wait[level] - CHAIN : STORED)));
+          wave.vector = now + AFTER_LOAD;
+          if (one.store) wave.stored = Math.max(wave.stored, back);
           if (one.load) wave.vm.push(back);
           if (moves) flights.push({ from: now, to: back, bytes: moves, store: one.store, wave: wave.id });
           last = Math.max(last, Math.ceil(memory));
@@ -154,15 +172,17 @@ export function play(code, traces, { lanes, threads, level = "L2", slots = CHIP.
         busy[one.unit] += takes;
       }
       say(wave, now, now + 1, isUnit ? one.unit : "issue", one.at);
-      wave.next = now + 1;
+      wave.next = now + (one.branch && wave.steps[step + 1] !== one.at + 1 ? JUMP : /exec/.test(one.op + one.rest.split(",")[0]) && one.unit === "salu" && !one.branch ? FROM_SCALAR : 1);
+      say(wave, now + 1, wave.next, "result", one.at);
       wave.arrived = -1;
       if (++wave.step >= wave.steps.length) {
-        wave.end = now + 1;
+        wave.end = Math.max(now + 1, wave.stored);
+        say(wave, now + 1, wave.end, "store", one.at);
         ++finished;
         last = Math.max(last, wave.end);
         here.waves.splice(here.waves.indexOf(wave), 1);
-        if (!--alive[wave.group]) leaving.push({ at: now + 1 + refill, cu: home, group: wave.group });
-      } else soonest = Math.min(soonest, now + 1);
+        if (!--alive[wave.group]) { const mates = waves.slice(wave.group * perGroup, (wave.group + 1) * perGroup); leaving.push({ at: Math.max(...mates.map((other) => other.end)) + refill, cu: home, group: wave.group }); leaving.sort((a, b) => a.at - b.at); }
+      } else soonest = Math.min(soonest, wave.next);
     }
     // Look again after a cycle if anything moved, because a unit or a barrier may have opened.
     here.wake = moved && here.waves.length ? now + 1 : soonest;
@@ -197,7 +217,7 @@ export function measure(run, threads) {
   for (const { start, end } of run.waves) spread(over.waves, start, end, 1);
   for (const { from, to, bytes } of run.flights) {
     spread(over.flights, from, to, 1);
-    const leave = to - CHIP.wait.DRAM;
+    const leave = to - CHIP.wait.DRAM + CHAIN;
     if (run.level === "DRAM") spread(over.bytes, leave, leave + bytes / DRAM_CYCLE, DRAM_CYCLE);
   }
   const share = Object.fromEntries(Object.entries(lost).map(([name, value]) => [name, value / all]));

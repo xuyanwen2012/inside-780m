@@ -44,6 +44,8 @@ export const still = () => matchMedia("(prefers-reduced-motion: reduce)").matche
 export const number = (value) => Math.round(value).toLocaleString("en-US");
 /** What a wave can be doing: its name, a short one for the small boxes, and its colour. */
 export const KINDS = {
+  launch: { name: () => t("starting up", "刚放上来，还没开始"), short: () => t("starting", "刚开始"), colour: "#8a5a83" },
+  store: { name: () => t("waiting for stores to finish", "算完了，等写内存完成"), short: () => t("wait: stores", "等写完"), colour: "#4d6fd6" },
   valu: { name: () => t("computing (vector)", "在算（向量）"), short: () => t("vector", "在算"), colour: "#ffd035" },
   salu: { name: () => t("scalar", "标量"), short: () => t("scalar", "标量"), colour: "#f4efe2" },
   smem: { name: () => t("scalar", "标量"), short: () => t("scalar", "标量"), colour: "#f4efe2" },

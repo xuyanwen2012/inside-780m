@@ -3,7 +3,7 @@
 /** Measured on the 780M at 2.8 GHz unless a comment says otherwise. Sources: SOURCES.md. */
 export const CHIP = {
   wgps: 6, simds: 24, slots: 16, lanes: 32, clock: 2.8e9, captureClock: 0.938e9,
-  vgprs: 1024, ldsPerWgp: 128 * 1024, groupsPerWgp: 32,
+  vgprs: 1024, ldsPerWgp: 128 * 1024,
   wait: { L0: 98, GL1: 152, L2: 242, DRAM: 553 },
   smemWait: 42, ldsWait: 50,
   valuWait: 5, matrixWait: 35, matrixBusy: 34,
@@ -22,7 +22,6 @@ export function fit({ vgprs, lds, local, lanes, groups }) {
   const limits = {
     registers: 2 * Math.floor((2 * perSimd) / wavesPerGroup),
     shared: ldsKiB ? 2 * Math.floor(64 / ldsKiB) : Infinity,
-    groups: CHIP.groupsPerWgp,
   };
   const perWgp = Math.min(...Object.values(limits));
   const atOnce = perWgp * CHIP.wgps;
@@ -30,7 +29,7 @@ export function fit({ vgprs, lds, local, lanes, groups }) {
   const last = atOnce ? groups - (rounds - 1) * atOnce : 0;
   let limit = limits.registers === perWgp ? (perSimd === CHIP.slots ? "slots" : "registers") : "";
   if (limits.shared === perWgp && limit !== "registers") limit = "shared";
-  return { wavesPerGroup, perSimd, limits, perWgp, atOnce, rounds, last, limit: limit || "groups",
+  return { wavesPerGroup, perSimd, limits, perWgp, atOnce, rounds, last, limit,
     empty: rounds === Infinity ? 0 : 1 - groups / (rounds * atOnce) };
 }
 

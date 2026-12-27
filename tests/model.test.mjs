@@ -104,7 +104,7 @@ test("the answers that can be computed", () => {
   assert.equal(answer("chip", "With 32"), (CHIP.simds * CHIP.slots * 32).toLocaleString("en-US"));
   assert.equal(answer("wgp", "Each group uses 37"), String(fit({ vgprs: 16, lds: 37 * 1024, local: 32, lanes: 32, groups: 1 }).perWgp));
   assert.equal(answer("wgp", "A group has 256"), String(fit({ vgprs: 128, lds: 0, local: 256, lanes: 32, groups: 1 }).perWgp));
-  assert.equal(answer("wgp", "Each group uses only"), String(fit({ vgprs: 16, lds: 1024, local: 32, lanes: 32, groups: 1 }).perWgp));
+  assert.equal(answer("wgp", "Each group has only"), String(fit({ vgprs: 16, lds: 0, local: 32, lanes: 32, groups: 1 }).perWgp));
   assert.equal(answer("simd", "A wave uses 96"), String(perSimd(96)));
   assert.equal(answer("simd", "A shader needs 64"), String(perSimd(64, 64)));
   assert.equal(answer("slots", "Each wave uses 256"), String(perSimd(256)));

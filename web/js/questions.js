@@ -96,15 +96,15 @@ export const QUESTIONS = {
         ["8 组", "8 组是 64 个波次，每个 SIMD 16 个。每个波次最多用 64 个寄存器才行，128 个放不下。"],
       ]] },
     { right: 1,
-      en: ["Each group uses only 1 KiB of shared memory and has 1 wave. How many groups fit on a WGP?", [
+      en: ["Each group has only 1 wave, few registers and no shared memory. How many groups fit on a WGP?", [
         ["16", "16 is the number of wave slots of one SIMD. A WGP has 4 SIMDs."],
-        ["32", "The memory would be enough for 128 groups and there are 64 wave slots, but a WGP takes at most 32 groups. Tiny groups leave slots empty."],
-        ["128", "That looks only at shared memory: 128 KiB ÷ 1 KiB. There are not even that many wave slots."],
+        ["64", "4 SIMDs with 16 slots each. Nothing else is in the way: in our recording of matmul, 64 groups were on a WGP at once."],
+        ["128", "That is one group for each KiB of shared memory, which these groups do not use. There are not even that many wave slots."],
       ]],
-      zh: ["每组只用 1 KiB 共享内存，只有 1 个波次。一个 WGP 最多放几组？", [
+      zh: ["每组只有 1 个波次，寄存器用得少，也不用共享内存。一个 WGP 最多放几组？", [
         ["16 组", "16 是一个 SIMD 的波次位数，而一个 WGP 有 4 个 SIMD。"],
-        ["32 组", "共享内存够放 128 组，波次位有 64 个，但一个 WGP 最多收 32 组。组太小，波次位就会空着。"],
-        ["128 组", "这只看了共享内存：128 KiB ÷ 1 KiB。波次位都没有这么多。"],
+        ["64 组", "4 个 SIMD，每个 16 个波次位。没有别的限制：在 matmul 的录像里，一个 WGP 上同时有 64 组。"],
+        ["128 组", "这是按每 KiB 共享内存放一组算的，可这些组不用共享内存。波次位都没有这么多。"],
       ]] },
   ],
   cu: [

@@ -130,7 +130,7 @@ function dispatch() {
     head.replaceChildren(h("b", { text: t(`Round ${round + 1} of ${plan.rounds}: `, `第 ${round + 1} 轮，共 ${plan.rounds} 轮：`) }), t(`${here} workgroups, with room for ${plan.atOnce}. A box is a CU. Cells of one colour in a box belong to one workgroup.`, `这一轮有 ${here} 个工作组，最多放 ${plan.atOnce} 个。一个框是一个 CU，框里同色的格子属于同一个工作组。`));
     totals.replaceChildren(...[[plan.perSimd, t("waves fit on a SIMD", "个波次，每个 SIMD 放得下")], [plan.perWgp, t("workgroups fit on a WGP", "个工作组，每个 WGP 放得下")], [`${(plan.empty * 100).toFixed(0)} %`, t("of the room stays empty on average", "的位置，全程平均空着")]]
       .map(([value, text]) => h("div", {}, h("b", { text: value }), h("span", { text }))));
-    why.textContent = { registers: t("Registers run out first. With fewer variables alive at the same time, more waves fit.", "先用完的是寄存器。减少同时存活的变量，就能多放波次。"), shared: t("Shared memory runs out first.", "先用完的是共享内存。"), slots: t("Wave slots run out first, which is the best case.", "先用完的是波次位，这是最好的情况。"), groups: t("This hits the limit of 32 groups per WGP. Make the workgroups larger.", "碰到了每个 WGP 32 组的上限。把工作组做大一点。") }[plan.limit];
+    why.textContent = { registers: t("Registers run out first. With fewer variables alive at the same time, more waves fit.", "先用完的是寄存器。减少同时存活的变量，就能多放波次。"), shared: t("Shared memory runs out first.", "先用完的是共享内存。"), slots: t("Wave slots run out first, which is the best case.", "先用完的是波次位，这是最好的情况。") }[plan.limit];
   };
   const play = () => {
     clearInterval(timer); round = 0; draw();
