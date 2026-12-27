@@ -6,6 +6,7 @@ import { PARTS as PARTS_EN } from "../web/js/parts.en.js";
 import { PARTS as PARTS_ZH } from "../web/js/parts.zh.js";
 import { WORDS as WORDS_EN } from "../web/js/lessons.en.js";
 import { WORDS as WORDS_ZH } from "../web/js/lessons.zh.js";
+import { QUESTIONS } from "../web/js/questions.js";
 import { PARAMS } from "../web/js/lessons.js";
 import { EXAMPLES } from "../web/data/examples.js";
 import { parse, explain, path } from "../web/js/isa.js";
@@ -111,6 +112,40 @@ test("both languages say the same things", () => {
   assert.deepEqual(shape(WORDS_EN), shape(WORDS_ZH));
   assert.deepEqual(Object.keys(PARAMS), Object.keys(WORDS_EN));
   assert.doesNotMatch(JSON.stringify([PARTS_EN, WORDS_EN]), /\p{Script=Han}/u);
+});
+
+test("every part, example and step has questions, the same in both languages", () => {
+  const steps = ["compile", "dispatch", "execute", "count", "channels", "roof", "clock"];
+  assert.deepEqual(Object.keys(QUESTIONS).sort(), [...Object.keys(PARTS_EN), ...Object.keys(PARAMS), ...steps].sort());
+  for (const [topic, list] of Object.entries(QUESTIONS)) {
+    assert.ok(list.length >= 2, topic);
+    for (const { right, en, zh } of list) {
+      assert.deepEqual([en.length, zh.length, zh[1].length], [3, 3, en[1].length], en[0]);
+      assert.ok(right in en[1], en[0]);
+      assert.equal(new Set(en[1]).size, en[1].length, en[0]);
+      assert.doesNotMatch(JSON.stringify(en), /\p{Script=Han}/u);
+    }
+  }
+});
+
+test("the answers that can be computed", () => {
+  const answer = (topic, start) => { const one = QUESTIONS[topic].find(({ en }) => en[0].startsWith(start)); return one.en[1][one.right]; };
+  const perSimd = (vgprs, lanes = 32) => fit({ vgprs, lds: 0, local: lanes, lanes, groups: 1 }).perSimd;
+  assert.equal(answer("chip", "With 32"), (CHIP.simds * CHIP.slots * 32).toLocaleString("en-US"));
+  assert.equal(answer("wgp", "Each group uses 37"), String(fit({ vgprs: 16, lds: 37 * 1024, local: 32, lanes: 32, groups: 1 }).perWgp));
+  assert.equal(answer("wgp", "A group has 256"), String(fit({ vgprs: 128, lds: 0, local: 256, lanes: 32, groups: 1 }).perWgp));
+  assert.equal(answer("wgp", "Each group uses only"), String(fit({ vgprs: 16, lds: 1024, local: 32, lanes: 32, groups: 1 }).perWgp));
+  assert.equal(answer("simd", "A wave uses 96"), String(perSimd(96)));
+  assert.equal(answer("simd", "A shader needs 64"), String(perSimd(64, 64)));
+  assert.equal(answer("slots", "Each wave uses 256"), String(perSimd(256)));
+  assert.equal(answer("dispatch", "The Llama layer"), String(fit({ vgprs: 160, lds: 37 * 1024, local: 256, lanes: 32, groups: 64 }).rounds));
+  assert.equal(answer("dram", "A softmax"), `${((459e6 / CHIP.dram) * 1e3).toFixed(1)} ms`);
+  assert.equal(answer("dram", "Only 512"), `About ${((512 * CHIP.clock) / CHIP.wait.DRAM / 1e9).toFixed(1)} GB/s`);
+  assert.equal(answer("roof", "A kernel does 100"), `${((100 * CHIP.dram) / 1e12).toFixed(1)} T/s`);
+  assert.equal(answer("matmul", "You want"), ((128 * 8192 * 2048) / 4096).toLocaleString("en-US"));
+  const used = (stride) => new Set(Array.from({ length: 16 }, (_, i) => channel(i * stride))).size;
+  assert.equal(answer("channels", "Layers are 8448"), String(used(8448)));
+  assert.equal(answer("count", "1024 groups"), (1024 * 2 * 11).toLocaleString("en-US"));
 });
 
 test("the examples are the shaders of this repository", () => {

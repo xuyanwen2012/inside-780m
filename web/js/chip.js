@@ -1,5 +1,6 @@
 // The map of the chip: one drawing that holds everything, and a camera that moves over it.
-import { h, s, $, quiz, still } from "./dom.js";
+import { h, s, $, still } from "./dom.js";
+import { quiz } from "./quiz.js";
 import { t } from "./lang.js";
 import { about as aboutKind } from "./parts.js";
 import { CHIP } from "./model.js";
@@ -114,8 +115,10 @@ function select(id) {
     h("p", { text: about.text }),
     h("dl", {}, about.facts.map(([value, text]) => h("div", {}, h("dt", { text: value }), h("dd", { text })))),
     h("p", { class: "tip", text: about.tip }),
-    about.quiz ? quiz(about.quiz) : "");
+    quiz(kind));
 }
+/** Shows the first part of a kind, for example the first SIMD. */
+export const openPart = (kind) => select(kind === "chip" ? "chip" : document.querySelector(`#map [data-part^="${kind}"]`).dataset.part);
 
 // The race: one read from each level leaves the same SIMD at the same moment.
 const paths = () => [

@@ -1,5 +1,6 @@
 // Three experiments with numbers that were measured on the 780M.
-import { h, s, choice, slider, quiz } from "./dom.js";
+import { h, s, choice, slider } from "./dom.js";
+import { quiz } from "./quiz.js";
 import { t } from "./lang.js";
 import { CHIP, channel } from "./model.js";
 
@@ -23,7 +24,7 @@ function channels() {
   };
   const box = lab(t("One more row, four times the memory speed", "多分配一行，内存快四倍"), t("A linear 3D image with 8 bytes per texel (RGBA16F) and rows padded to 256 bytes. A shader walks along the depth. Which memory channel a layer lands on depends only on bits 8 and 9 of its address. Try changing the height from 32 to 33.", "一张线性排列的三维图像，每个像素 8 字节（RGBA16F），每行补齐到 256 字节。shader 沿深度方向走，每一层落在哪条内存通道，只看地址的第 8 和第 9 位。把高度从 32 改成 33 试试。"),
     h("div", { class: "controls" }, choice(t("Width", "宽度"), [[32, "32"], [64, "64"], [128, "128"]], width, (n) => { width = n; draw(); }), slider("height", t("Height (rows allocated)", "高度（分配的行数）"), { min: 28, max: 40, value: height, format: (n) => t(`${n} rows`, `${n} 行`) }, (n) => { height = n; draw(); })),
-    h("div", { class: "dark" }, h("div", { class: "scroll" }, picture), words), result);
+    h("div", { class: "dark" }, h("div", { class: "scroll" }, picture), words), result, quiz("channels"));
   draw();
   return box;
 }
@@ -47,7 +48,7 @@ function roof() {
   const box = lab(t("When memory is the limit", "什么时候卡在内存"), t("Two lines enclose the speed a shader can reach: the slope is memory, the flat part is matrix multiply. Drag the slider to find the knee. Then let the CPU take some of the bandwidth and see where the knee goes.", "两条线围住了一个 shader 能到的最高速度：斜线是内存，平线是矩阵乘。拖动滑块，找到拐点；再让 CPU 抢走一部分带宽，看拐点往哪边移。"),
     h("div", { class: "controls" }, slider("ops", t("Operations per byte", "每字节的运算"), { min: 0, max: 4, step: 0.02, value: 2, format: (n) => t(`${Math.round(10 ** n)}`, `${Math.round(10 ** n)} 次`) }, (n) => { ops = 10 ** n; draw(); }), slider("cpu", t("Bandwidth taken by the CPU", "CPU 用掉的带宽"), { min: 0, max: 50, value: 0, format: (n) => `${n} GB/s` }, (n) => { cpu = n; draw(); })),
     h("div", { class: "dark" }, h("div", { class: "scroll" }, picture), words),
-    h("p", { class: "small", text: t("Matrix multiply: 16.1 T/s, measured again on 2026-12-27 with Mesa 26.3.3. DRAM: 86.5 GB/s, the highest read speed measured.", "矩阵乘 16.1 T/s 是 2026-12-27 用 Mesa 26.3.3 重测的上限，内存 86.5 GB/s 是实测最大读速度。") }));
+    h("p", { class: "small", text: t("Matrix multiply: 16.1 T/s, measured again on 2026-12-27 with Mesa 26.3.3. DRAM: 86.5 GB/s, the highest read speed measured.", "矩阵乘 16.1 T/s 是 2026-12-27 用 Mesa 26.3.3 重测的上限，内存 86.5 GB/s 是实测最大读速度。") }), quiz("roof"));
   draw();
   return box;
 }
@@ -56,8 +57,7 @@ function clock() {
   const measured = [[37, 0.9], [43, 1.3], [50, 2.65], [53, 2.8]];
   const rows = h("div", {}, measured.map(([busy, ghz]) => h("div", { class: "bar" }, h("span", { text: t(`${busy} % busy`, `忙 ${busy} %`) }), h("div", {}, h("i", { style: `width:${(ghz / 2.8) * 100}%;background:var(--hot)` })), h("b", { text: `${ghz} GHz` }))));
   return lab(t("An idle GPU keeps its clock low", "GPU 不够忙，时钟就上不去"), t("The same shader, with a pause after every submission. The longer the pause, the less busy the GPU, and the lower its clock.", "同一个 shader，每次提交后停一会儿再交下一个。停得越久，GPU 忙的比例越低，时钟也越低。"),
-    rows, quiz({ ask: t("Your benchmark runs 1 ms on the GPU, then 2 ms on the CPU, over and over. Can you trust the GPU times?", "你的测试每次只跑 1 ms，然后让 CPU 处理 2 ms。测出来的 GPU 时间可信吗？"), options: [t("Yes, the timestamps are the GPU's own", "可信，时间戳是 GPU 自己的"), t("No, they come out too long", "不可信，会偏长")], right: 1,
-      why: t("The GPU is busy for a third of the time, so its clock stays near 0.9 GHz and everything takes about three times as long as it should. Submit without pauses until the GPU is more than 53 % busy, then measure.", "GPU 只忙了三分之一，时钟停在 0.9 GHz 左右，时间大约是真实速度的三倍。连续提交，让 GPU 忙过 53 %，再看结果。") }),
+    rows, quiz("clock"),
     h("p", { class: "small", text: t("Measured on this machine on 2026-12-23.", "2026-12-23 在这台机器上实测。") }));
 }
 

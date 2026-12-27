@@ -40,17 +40,6 @@ export function slider(id, label, { min, max, step = 1, value, format = String }
   return box;
 }
 
-/** Guess first, then read why. */
-export function quiz({ ask, options, right, why }) {
-  const reply = h("p", { class: "why", role: "status" });
-  const buttons = options.map((text, i) =>
-    h("button", { type: "button", text, onclick: () => {
-      buttons.forEach((button, k) => { button.dataset.is = k === right ? "right" : k === i ? "wrong" : ""; });
-      reply.textContent = (i === right ? t("Right. ", "对。") : t(`No, the answer is “${options[right]}”. `, `不对，是“${options[right]}”。`)) + why;
-    } }));
-  return h("section", { class: "quiz" }, h("h3", { text: t("Take a guess first", "先猜一猜") }), h("p", { text: ask }), h("div", {}, buttons), reply);
-}
-
 export const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 export const number = (value) => Math.round(value).toLocaleString("en-US");
 /** What a wave can be doing: its name, a short one for the small boxes, and its colour. */

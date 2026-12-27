@@ -1,5 +1,5 @@
 // One shader from its source to the counters, in five steps.
-import { h, s, $, choice, slider, quiz, number, still } from "./dom.js";
+import { h, s, $, choice, slider, number, still } from "./dom.js";
 import { EXAMPLES } from "../data/examples.js";
 import { RECORDED } from "../data/recorded.js";
 import { COUNTED } from "../data/counted.js";
@@ -7,6 +7,7 @@ import { lang, t } from "./lang.js";
 import { PARAMS, START_GLSL, lesson as lessonOf } from "./lessons.js";
 import { UNITS, parse, explain, path } from "./isa.js";
 import { CHIP, fit, floors } from "./model.js";
+import { quiz } from "./quiz.js";
 import { scene } from "./scene.js";
 import { service, ask } from "./api.js";
 
@@ -24,6 +25,7 @@ function load() {
   state.last = state.ran = null;
 }
 const pick = (name) => { state.name = name; load(); render(); };
+export const openExample = (name) => { state.name = name; load(); };
 const lesson = () => (state.name === "own" ? undefined : lessonOf(state.name));
 const section = (title, ...rest) => h("section", {}, h("h3", { text: title }), ...rest);
 const wavesPerGroup = () => Math.ceil(form.local.reduce((a, b) => a * b, 1) / state.lanes);
@@ -57,7 +59,7 @@ function write() {
     h("div", {}, lesson() ? section(t("What to look for", "看什么"), h("p", { text: (state.lanes === 64 && lesson().see64) || lesson().see })) : "",
       section(t(`You write 1 thread, the hardware runs ${state.lanes} at a time`, `你写的是 1 个线程，硬件一次跑 ${state.lanes} 个`),
         h("p", { text: t(`A workgroup has ${threads} threads. Every ${state.lanes} of them form a wave, which makes ${wavesPerGroup()} per group. The threads of a wave execute the same instruction together.`, `一个工作组有 ${threads} 个线程，每 ${state.lanes} 个捆成一个波次，共 ${wavesPerGroup()} 个波次。同一个波次的线程一起执行同一条指令。`) }), pack),
-      lesson() ? quiz(lesson().quiz) : ""));
+      lesson() ? quiz(state.name) : ""));
 }
 
 /* Compile */
@@ -88,7 +90,7 @@ function compile() {
     h("div", { class: "mix", "aria-label": t("Instructions by unit", "指令的组成") }, Object.entries(mix).map(([unit, n]) => h("span", { class: `u-${unit}`, style: `flex:${n}` }, h("b", { text: n }), ` ${UNITS[unit].name}`))),
     h("div", { class: "totals" }, [[stats.vgprs, t("vector registers per wave", "个向量寄存器，每个波次")], [`${number(stats.lds)} B`, t("of shared memory per workgroup", "共享内存，每个工作组")], [stats.spilled ? t(`${stats.spilled}`, `${stats.spilled} 个`) : t("None", "没有"), t("registers spilled to memory", "寄存器放不下、存到内存的（spill）")]]
       .map(([value, text]) => h("div", {}, h("b", { text: value }), h("span", { text })))),
-    h("p", { class: "small", text: t(`Compiled by ${form.driver} for the 780M (gfx1103). Another version of the driver can produce slightly different code.`, `编译器：${form.driver}，目标设为 780M（gfx1103）。`) }));
+    h("p", { class: "small", text: t(`Compiled by ${form.driver} for the 780M (gfx1103). Another version of the driver can produce slightly different code.`, `编译器：${form.driver}，目标设为 780M（gfx1103）。`) }), quiz("compile"));
 }
 
 /* Dispatch */
@@ -154,13 +156,12 @@ function dispatch() {
       h("button", { type: "button", text: t("A 4-bit linear layer of Llama", "Llama 的 4 位线性层"), onclick: () => { fact(true); set({ vgprs: 208, lds: 37 * 1024, local: 256, lanes: 32, groups: 64 }); } })),
     h("div", { class: "controls" }, Object.values(sliders)),
     h("div", { class: "dark" }, h("div", { class: "scroll" }, picture), head), llama, totals, why,
-    quiz({ ask: t("12 groups fit on the GPU at once and there are 16. How many times as long as 12 groups do they take?", "GPU 一轮放得下 12 组，现在有 16 组。时间大约是 12 组的几倍？"), options: [t("1.3×", "1.3 倍"), t("2×", "2 倍")], right: 1,
-      why: t("The other 4 groups need a round of their own, in which two thirds of the GPU are empty. Llama has layers like this.", "剩下的 4 组要单独再跑一轮，这一轮里三分之二的 GPU 空着。Llama 里就有这样的层。") }),
+    quiz("dispatch"),
     h("p", { class: "small", text: t("The picture assumes that a round ends completely before the next begins. The real dispatcher refills group by group, which looks like rounds when all groups take about the same time.", "图上假设一轮全部结束才放下一轮。真实的派发器是一组结束就补一组，各组时间差不多时，看起来就是一轮一轮的。") }));
 }
 
 /* Execute */
-const execute = () => scene(form, program, state.params, (run) => { state.last = run; });
+const execute = () => h("div", {}, scene(form, program, state.params, (run) => { state.last = run; }), quiz("execute"));
 
 /* Count */
 const bar = (name, share, tone, note) => h("div", { class: "bar" }, h("span", { text: name }), h("div", {}, h("i", { style: `width:${Math.min(100, share * 100)}%;background:${tone}` })), h("b", { text: note ?? `${(share * 100).toFixed(0)} %` }));
@@ -251,8 +252,7 @@ function count() {
       h("dl", { class: "counts" }, rows.map(([name, each], i) => h("div", {}, h("dt", { text: name }), h("dd", {}, number(each * waves), i ? h("small", { text: ` = ${waves} × ${each}` }) : "")))),
       h("p", { class: "small", text: (loops ? t(`Predicted from the machine code, with ${wavesPerGroup()} waves per group and ${state.params.trips} rounds of the loop.`, `由机器码推算。每组 ${wavesPerGroup()} 个波次，循环按 ${state.params.trips} 圈算。`) : t(`Predicted from the machine code, with ${wavesPerGroup()} waves per group.`, `由机器码推算。每组 ${wavesPerGroup()} 个波次。`)) })),
       checked(), section(t("Run it on the hardware", "在真机上跑一次"), live()),
-      quiz({ ask: t("A dispatch that runs once takes more than twice as long as in a row of a thousand. What do you suspect first?", "同一个 dispatch 单独跑一次，比连续跑一千次慢一倍多。先怀疑什么？"), options: [t("Cold caches", "缓存没有预热"), t("A low clock", "时钟没有升上来"), t("The driver is compiling", "驱动在编译")], right: 1,
-        why: t("An idle 780M runs at 0.8 GHz. It takes about 0.13 seconds of steady work to reach 2.8 GHz.", "780M 空闲时是 0.8 GHz，要连续忙约 0.13 秒才升到 2.8 GHz。") })),
+      quiz("count")),
     recorded());
 }
 
