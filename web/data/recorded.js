@@ -1,9 +1,8 @@
 // Made by server/build_recorded.py. Do not edit.
-// Radeon 780M, 938 MHz, Mesa 26.3.3, 2026-12-23, radeon-780m/records/2026-12-23-780m-counters/results/llama-1b/counters.csv
+// Radeon 780M, 938 MHz, Mesa 26.3.3, 2026-12-23, see SOURCES.md
 export const RECORDED = [
  {
   "title": "4 位线性层，2048 → 8192",
-  "shader": "sarc_linear_q4gsw_coopmat_sweep_t128x128k32g42s32f32c_texture3d_texture2d_half+09f6142b",
   "groups": "64 × 16 × 1",
   "count": 32,
   "matrix": 8388608,
@@ -25,7 +24,6 @@ export const RECORDED = [
  },
  {
   "title": "attention 的 softmax",
-  "shader": "sarc_sdpa_attn_weights_softmax_buffer_half+99cee687",
   "groups": "1 × 2048 × 32",
   "count": 16,
   "matrix": 0,
@@ -47,7 +45,6 @@ export const RECORDED = [
  },
  {
   "title": "改变张量的形状（view）",
-  "shader": "view_texture_half+5ae77e9a",
   "groups": "256 × 256 × 1",
   "count": 32,
   "matrix": 0,
@@ -69,7 +66,6 @@ export const RECORDED = [
  },
  {
   "title": "两个张量逐个相乘",
-  "shader": "binary_mul_texture3d_half+88d07a79",
   "groups": "256 × 256 × 1",
   "count": 32,
   "matrix": 0,

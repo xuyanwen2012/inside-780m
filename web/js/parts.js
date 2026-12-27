@@ -1,4 +1,4 @@
-// What the page says about each part of the chip. Numbers come from docs/hardware.md of radeon-780m, see SOURCES.md.
+// What the page says about each part of the chip. Where the numbers come from: SOURCES.md.
 
 export const PARTS = {
   chip: {

@@ -31,7 +31,6 @@ def main() -> None:
         found.append(
             {
                 "title": title,
-                "shader": same[0]["shader"],
                 "groups": groups.replace(",", " × "),
                 "count": len(same),
                 "matrix": matrix,
@@ -50,7 +49,7 @@ def main() -> None:
         )
     (ROOT / "web/data/recorded.js").write_text(
         "// Made by server/build_recorded.py. Do not edit.\n"
-        f"// Radeon 780M, 938 MHz, Mesa 26.3.3, 2026-12-23, radeon-780m/{TABLE}\n"
+        "// Radeon 780M, 938 MHz, Mesa 26.3.3, 2026-12-23, see SOURCES.md\n"
         f"export const RECORDED = {json.dumps(found, ensure_ascii=False, indent=1)};\n"
     )
 
