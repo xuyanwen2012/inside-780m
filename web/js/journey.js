@@ -78,7 +78,7 @@ function compile() {
     h("div", { class: "mix", "aria-label": t("Instructions by unit", "指令的组成") }, Object.entries(mix).map(([unit, n]) => h("span", { class: `u-${unit}`, style: `flex:${n}` }, h("b", { text: n }), ` ${UNITS[unit].name}`))),
     h("div", { class: "totals" }, [[stats.vgprs, t("vector registers per wave", "个向量寄存器，每个波次")], [`${number(stats.lds)} B`, t("of shared memory per workgroup", "共享内存，每个工作组")], [stats.spilled ? t(`${stats.spilled}`, `${stats.spilled} 个`) : t("None", "没有"), t("registers spilled to memory", "寄存器放不下、存到内存的（spill）")]]
       .map(([value, text]) => h("div", {}, h("b", { text: value }), h("span", { text })))),
-    h("p", { class: "small", text: t(`Compiled by ${form.driver} for the 780M (gfx1103). Another version of the driver can produce slightly different code.`, `编译器：${form.driver}，目标设为 780M（gfx1103）。`) }), quiz("compile"));
+    h("p", { class: "small", text: t(`Compiled by ${form.driver} for the 780M (gfx1103). Another version of the driver can produce slightly different code. Optimization happens twice: glslc -O tidies up the SPIR-V, then the driver optimizes again with all it has, as it does by default. Bounds checks on buffers (robustBufferAccess) are off.`, `编译器：${form.driver}，目标设为 780M（gfx1103）。换一个驱动版本，机器码可能略有不同。优化做了两次：glslc -O 先整理 SPIR-V，驱动再按默认设置做完整优化。buffer 的越界检查（robustBufferAccess）是关着的。`) }), quiz("compile"));
 }
 
 /* Dispatch */
