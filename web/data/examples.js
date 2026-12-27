@@ -37,7 +37,9 @@ export const EXAMPLES = {
      "name": "a",
      "type": "float"
     }
-   ]
+   ],
+   "matrix": false,
+   "loops": false
   },
   "64": {
    "glsl": "#version 460\nlayout(local_size_x = 64) in;\nlayout(binding = 0) readonly buffer X { float x[]; };\nlayout(binding = 1) buffer Y { float y[]; };\nlayout(push_constant) uniform Params { float a; };\n\nvoid main() {\n  uint i = gl_GlobalInvocationID.x;\n  y[i] = a * x[i] + y[i];\n}\n",
@@ -75,7 +77,9 @@ export const EXAMPLES = {
      "name": "a",
      "type": "float"
     }
-   ]
+   ],
+   "matrix": false,
+   "loops": false
   }
  },
  "branch": {
@@ -110,7 +114,9 @@ export const EXAMPLES = {
      "type": "float"
     }
    ],
-   "push": []
+   "push": [],
+   "matrix": false,
+   "loops": false
   },
   "64": {
    "glsl": "#version 460\n#extension GL_EXT_control_flow_attributes : require\n// 一个波次里，有的线程走 if，有的走 else\nlayout(local_size_x = 64) in;\nlayout(binding = 0) readonly buffer X { float x[]; };\nlayout(binding = 1) buffer Y { float y[]; };\n\nvoid main() {\n  uint i = gl_GlobalInvocationID.x;\n  float v = x[i];\n  [[branch]] if (v > 1.0) {\n    y[i] = sqrt(v) * sin(v);\n  } else {\n    y[i + 1024] = v * v + 1.0;\n  }\n}\n",
@@ -143,7 +149,9 @@ export const EXAMPLES = {
      "type": "float"
     }
    ],
-   "push": []
+   "push": [],
+   "matrix": false,
+   "loops": false
   }
  },
  "chase": {
@@ -178,7 +186,9 @@ export const EXAMPLES = {
      "type": "uint"
     }
    ],
-   "push": []
+   "push": [],
+   "matrix": false,
+   "loops": false
   },
   "64": {
    "glsl": "#version 460\n// 下一次读哪里，要等上一次读回来才知道\nlayout(local_size_x = 64) in;\nlayout(binding = 0) readonly buffer Next { uint next[]; };\nlayout(binding = 1) writeonly buffer Out { uint result[]; };\n\nvoid main() {\n  uint i = gl_GlobalInvocationID.x;\n  uint at = next[i];\n  at = next[at];\n  at = next[at];\n  at = next[at];\n  result[i] = at;\n}\n",
@@ -211,21 +221,23 @@ export const EXAMPLES = {
      "type": "uint"
     }
    ],
-   "push": []
+   "push": [],
+   "matrix": false,
+   "loops": false
   }
  },
  "matmul": {
   "32": {
-   "glsl": "#version 460\n#extension GL_KHR_cooperative_matrix : require\n#extension GL_KHR_memory_scope_semantics : require\n#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require\nlayout(local_size_x = 32) in;\nlayout(binding = 0) readonly buffer A { uvec4 a[]; };\nlayout(binding = 1) readonly buffer B { uvec4 b[]; };\nlayout(binding = 2) buffer C { float c[]; };\n\n#define MAT(T, use) coopmat<T, gl_ScopeSubgroup, 16, 16, use>\nvoid main() {\n  MAT(float16_t, gl_MatrixUseA) x;\n  MAT(float16_t, gl_MatrixUseB) y;\n  MAT(float, gl_MatrixUseAccumulator) z;\n  coopMatLoad(x, a, 0, 2, gl_CooperativeMatrixLayoutRowMajor);\n  coopMatLoad(y, b, 0, 2, gl_CooperativeMatrixLayoutColumnMajor);\n  coopMatLoad(z, c, 0, 16, gl_CooperativeMatrixLayoutRowMajor);\n  z = coopMatMulAdd(x, y, z);\n  coopMatStore(z, c, 0, 16, gl_CooperativeMatrixLayoutRowMajor);\n}\n",
+   "glsl": "#version 460\n#extension GL_KHR_cooperative_matrix : require\n#extension GL_KHR_memory_scope_semantics : require\n#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require\nlayout(local_size_x = 32) in;\nlayout(binding = 0) readonly buffer A { uvec4 a[]; };\nlayout(binding = 1) readonly buffer B { uvec4 b[]; };\nlayout(binding = 2) writeonly buffer C { float c[]; };\n\n#define MAT(T, use) coopmat<T, gl_ScopeSubgroup, 16, 16, use>\nvoid main() {\n  uint group = gl_WorkGroupID.x;\n  MAT(float16_t, gl_MatrixUseA) x;\n  MAT(float16_t, gl_MatrixUseB) y;\n  coopMatLoad(x, a, group * 32, 2, gl_CooperativeMatrixLayoutRowMajor);\n  coopMatLoad(y, b, group * 32, 2, gl_CooperativeMatrixLayoutColumnMajor);\n  MAT(float, gl_MatrixUseAccumulator) z = coopMatMulAdd(x, y, MAT(float, gl_MatrixUseAccumulator)(0.0));\n  coopMatStore(z, c, group * 256, 16, gl_CooperativeMatrixLayoutRowMajor);\n}\n",
    "lanes": 32,
-   "spirv": "               OpCapability Shader\n               OpCapability Float16\n               OpCapability VulkanMemoryModel\n               OpCapability CooperativeMatrixKHR\n               OpExtension \"SPV_KHR_cooperative_matrix\"\n          %1 = OpExtInstImport \"GLSL.std.450\"\n               OpMemoryModel Logical Vulkan\n               OpEntryPoint GLCompute %4 \"main\" %18 %34 %47\n               OpExecutionMode %4 LocalSize 32 1 1\n               OpDecorate %_runtimearr_v4uint ArrayStride 16\n               OpMemberDecorate %_struct_16 0 NonWritable\n               OpMemberDecorate %_struct_16 0 Offset 0\n               OpDecorate %_struct_16 Block\n               OpDecorate %18 DescriptorSet 0\n               OpDecorate %18 Binding 0\n               OpDecorate %_runtimearr_v4uint_0 ArrayStride 16\n               OpMemberDecorate %_struct_32 0 NonWritable\n               OpMemberDecorate %_struct_32 0 Offset 0\n               OpDecorate %_struct_32 Block\n               OpDecorate %34 DescriptorSet 0\n               OpDecorate %34 Binding 1\n               OpDecorate %_runtimearr_float ArrayStride 4\n               OpMemberDecorate %_struct_45 0 Offset 0\n               OpDecorate %_struct_45 Block\n               OpDecorate %47 DescriptorSet 0\n               OpDecorate %47 Binding 2\n       %void = OpTypeVoid\n          %3 = OpTypeFunction %void\n       %half = OpTypeFloat 16\n       %uint = OpTypeInt 32 0\n     %uint_3 = OpConstant %uint 3\n    %uint_16 = OpConstant %uint 16\n     %uint_0 = OpConstant %uint 0\n         %11 = OpTypeCooperativeMatrixKHR %half %uint_3 %uint_16 %uint_16 %uint_0\n%_ptr_Function_11 = OpTypePointer Function %11\n     %v4uint = OpTypeVector %uint 4\n%_runtimearr_v4uint = OpTypeRuntimeArray %v4uint\n %_struct_16 = OpTypeStruct %_runtimearr_v4uint\n%_ptr_StorageBuffer__struct_16 = OpTypePointer StorageBuffer %_struct_16\n         %18 = OpVariable %_ptr_StorageBuffer__struct_16 StorageBuffer\n        %int = OpTypeInt 32 1\n      %int_0 = OpConstant %int 0\n%_ptr_StorageBuffer_v4uint = OpTypePointer StorageBuffer %v4uint\n     %uint_2 = OpConstant %uint 2\n     %uint_1 = OpConstant %uint 1\n         %28 = OpTypeCooperativeMatrixKHR %half %uint_3 %uint_16 %uint_16 %uint_1\n%_ptr_Function_28 = OpTypePointer Function %28\n%_runtimearr_v4uint_0 = OpTypeRuntimeArray %v4uint\n %_struct_32 = OpTypeStruct %_runtimearr_v4uint_0\n%_ptr_StorageBuffer__struct_32 = OpTypePointer StorageBuffer %_struct_32\n         %34 = OpVariable %_ptr_StorageBuffer__struct_32 StorageBuffer\n      %int_1 = OpConstant %int 1\n      %float = OpTypeFloat 32\n         %41 = OpTypeCooperativeMatrixKHR %float %uint_3 %uint_16 %uint_16 %uint_2\n%_ptr_Function_41 = OpTypePointer Function %41\n%_runtimearr_float = OpTypeRuntimeArray %float\n %_struct_45 = OpTypeStruct %_runtimearr_float\n%_ptr_StorageBuffer__struct_45 = OpTypePointer StorageBuffer %_struct_45\n         %47 = OpVariable %_ptr_StorageBuffer__struct_45 StorageBuffer\n%_ptr_StorageBuffer_float = OpTypePointer StorageBuffer %float\n     %v3uint = OpTypeVector %uint 3\n    %uint_32 = OpConstant %uint 32\n         %61 = OpConstantComposite %v3uint %uint_32 %uint_1 %uint_1\n          %4 = OpFunction %void None %3\n          %5 = OpLabel\n         %13 = OpVariable %_ptr_Function_11 Function\n         %25 = OpVariable %_ptr_Function_11 Function\n         %30 = OpVariable %_ptr_Function_28 Function\n         %38 = OpVariable %_ptr_Function_28 Function\n         %43 = OpVariable %_ptr_Function_41 Function\n         %51 = OpVariable %_ptr_Function_41 Function\n         %22 = OpAccessChain %_ptr_StorageBuffer_v4uint %18 %int_0 %uint_0\n         %24 = OpCooperativeMatrixLoadKHR %11 %22 %int_0 %uint_2 None\n               OpStore %13 %24\n         %26 = OpLoad %11 %13\n               OpStore %25 %26\n         %35 = OpAccessChain %_ptr_StorageBuffer_v4uint %34 %int_0 %uint_0\n         %37 = OpCooperativeMatrixLoadKHR %28 %35 %int_1 %uint_2 None\n               OpStore %30 %37\n         %39 = OpLoad %28 %30\n               OpStore %38 %39\n         %49 = OpAccessChain %_ptr_StorageBuffer_float %47 %int_0 %uint_0\n         %50 = OpCooperativeMatrixLoadKHR %41 %49 %int_0 %uint_16 None\n               OpStore %43 %50\n         %52 = OpLoad %41 %43\n               OpStore %51 %52\n         %53 = OpLoad %11 %25\n         %54 = OpLoad %28 %38\n         %55 = OpLoad %41 %51\n         %56 = OpCooperativeMatrixMulAddKHR %41 %53 %54 %55\n               OpStore %51 %56\n         %57 = OpLoad %41 %51\n               OpCooperativeMatrixStoreKHR %49 %57 %int_0 %uint_16 None\n               OpReturn\n               OpFunctionEnd\n",
-   "isa": "BB0:\n\ts_movk_i32 s3, 0x8000\n\ts_clause 0x1\n\ts_load_b256 s[8:15], s[2:3], null\n\ts_load_b128 s[0:3], s[2:3], 0x20\n\tv_mbcnt_lo_u32_b32 v0, -1, 0\n\ts_delay_alu instid0(VALU_DEP_1) | instskip(NEXT) | instid1(VALU_DEP_1)\n\tv_and_b32_e32 v1, 15, v0\n\tv_lshlrev_b32_e32 v2, 5, v1\n\ts_waitcnt lgkmcnt(0)\n\ts_clause 0x1\n\tbuffer_load_b128 v[4:7], v2, s[8:11], 0 offen\n\tbuffer_load_b128 v[8:11], v2, s[8:11], 0 offen offset:16\n\ts_clause 0x1\n\tbuffer_load_b128 v[12:15], v2, s[12:15], 0 offen\n\tbuffer_load_b128 v[16:19], v2, s[12:15], 0 offen offset:16\n\tv_lshlrev_b32_e32 v3, 2, v0\n\tv_and_b32_e32 v0, -16, v0\n\tv_lshlrev_b32_e32 v1, 2, v1\n\ts_delay_alu instid0(VALU_DEP_2) | instskip(NEXT) | instid1(VALU_DEP_1)\n\tv_lshlrev_b32_e32 v0, 2, v0\n\tv_add3_u32 v22, v1, 0x180, v0\n\tv_add3_u32 v23, v1, 0x200, v0\n\tv_add3_u32 v24, v1, 0x280, v0\n\tv_add3_u32 v25, v1, 0x300, v0\n\tv_add3_u32 v20, v1, 0x80, v0\n\tv_add3_u32 v21, v1, 0x100, v0\n\tv_add3_u32 v1, v1, 0x380, v0\n\ts_clause 0x7\n\tbuffer_load_b32 v32, v3, s[0:3], 0 offen\n\tbuffer_load_b32 v33, v20, s[0:3], 0 offen\n\tbuffer_load_b32 v34, v21, s[0:3], 0 offen\n\tbuffer_load_b32 v35, v22, s[0:3], 0 offen\n\tbuffer_load_b32 v36, v23, s[0:3], 0 offen\n\tbuffer_load_b32 v37, v24, s[0:3], 0 offen\n\tbuffer_load_b32 v38, v25, s[0:3], 0 offen\n\tbuffer_load_b32 v39, v1, s[0:3], 0 offen\n\ts_waitcnt vmcnt(0)\n\tv_wmma_f32_16x16x16_f16 v[32:39], v[4:11], v[12:19], v[32:39]\n\ts_clause 0x7\n\tbuffer_store_b32 v32, v3, s[0:3], 0 offen\n\tbuffer_store_b32 v33, v20, s[0:3], 0 offen\n\tbuffer_store_b32 v34, v21, s[0:3], 0 offen\n\tbuffer_store_b32 v35, v22, s[0:3], 0 offen\n\tbuffer_store_b32 v36, v23, s[0:3], 0 offen\n\tbuffer_store_b32 v37, v24, s[0:3], 0 offen\n\tbuffer_store_b32 v38, v25, s[0:3], 0 offen\n\tbuffer_store_b32 v39, v1, s[0:3], 0 offen\n\ts_nop 0\n\ts_sendmsg sendmsg(MSG_DEALLOC_VGPRS)\n\ts_endpgm",
+   "spirv": "               OpCapability Shader\n               OpCapability Float16\n               OpCapability VulkanMemoryModel\n               OpCapability CooperativeMatrixKHR\n               OpExtension \"SPV_KHR_cooperative_matrix\"\n          %1 = OpExtInstImport \"GLSL.std.450\"\n               OpMemoryModel Logical Vulkan\n               OpEntryPoint GLCompute %4 \"main\" %gl_WorkGroupID %26 %47 %70\n               OpExecutionMode %4 LocalSize 32 1 1\n               OpDecorate %gl_WorkGroupID BuiltIn WorkgroupId\n               OpDecorate %_runtimearr_v4uint ArrayStride 16\n               OpMemberDecorate %_struct_24 0 NonWritable\n               OpMemberDecorate %_struct_24 0 Offset 0\n               OpDecorate %_struct_24 Block\n               OpDecorate %26 DescriptorSet 0\n               OpDecorate %26 Binding 0\n               OpDecorate %_runtimearr_v4uint_0 ArrayStride 16\n               OpMemberDecorate %_struct_45 0 NonWritable\n               OpMemberDecorate %_struct_45 0 Offset 0\n               OpDecorate %_struct_45 Block\n               OpDecorate %47 DescriptorSet 0\n               OpDecorate %47 Binding 1\n               OpDecorate %_runtimearr_float ArrayStride 4\n               OpMemberDecorate %_struct_68 0 NonReadable\n               OpMemberDecorate %_struct_68 0 Offset 0\n               OpDecorate %_struct_68 Block\n               OpDecorate %70 DescriptorSet 0\n               OpDecorate %70 Binding 2\n       %void = OpTypeVoid\n          %3 = OpTypeFunction %void\n       %uint = OpTypeInt 32 0\n%_ptr_Function_uint = OpTypePointer Function %uint\n     %v3uint = OpTypeVector %uint 3\n%_ptr_Input_v3uint = OpTypePointer Input %v3uint\n%gl_WorkGroupID = OpVariable %_ptr_Input_v3uint Input\n     %uint_0 = OpConstant %uint 0\n%_ptr_Input_uint = OpTypePointer Input %uint\n       %half = OpTypeFloat 16\n     %uint_3 = OpConstant %uint 3\n    %uint_16 = OpConstant %uint 16\n         %19 = OpTypeCooperativeMatrixKHR %half %uint_3 %uint_16 %uint_16 %uint_0\n%_ptr_Function_19 = OpTypePointer Function %19\n     %v4uint = OpTypeVector %uint 4\n%_runtimearr_v4uint = OpTypeRuntimeArray %v4uint\n %_struct_24 = OpTypeStruct %_runtimearr_v4uint\n%_ptr_StorageBuffer__struct_24 = OpTypePointer StorageBuffer %_struct_24\n         %26 = OpVariable %_ptr_StorageBuffer__struct_24 StorageBuffer\n        %int = OpTypeInt 32 1\n      %int_0 = OpConstant %int 0\n    %uint_32 = OpConstant %uint 32\n%_ptr_StorageBuffer_v4uint = OpTypePointer StorageBuffer %v4uint\n     %uint_2 = OpConstant %uint 2\n     %uint_1 = OpConstant %uint 1\n         %41 = OpTypeCooperativeMatrixKHR %half %uint_3 %uint_16 %uint_16 %uint_1\n%_ptr_Function_41 = OpTypePointer Function %41\n%_runtimearr_v4uint_0 = OpTypeRuntimeArray %v4uint\n %_struct_45 = OpTypeStruct %_runtimearr_v4uint_0\n%_ptr_StorageBuffer__struct_45 = OpTypePointer StorageBuffer %_struct_45\n         %47 = OpVariable %_ptr_StorageBuffer__struct_45 StorageBuffer\n      %int_1 = OpConstant %int 1\n      %float = OpTypeFloat 32\n         %58 = OpTypeCooperativeMatrixKHR %float %uint_3 %uint_16 %uint_16 %uint_2\n%_ptr_Function_58 = OpTypePointer Function %58\n    %float_0 = OpConstant %float 0\n         %64 = OpConstantComposite %58 %float_0\n%_runtimearr_float = OpTypeRuntimeArray %float\n %_struct_68 = OpTypeStruct %_runtimearr_float\n%_ptr_StorageBuffer__struct_68 = OpTypePointer StorageBuffer %_struct_68\n         %70 = OpVariable %_ptr_StorageBuffer__struct_68 StorageBuffer\n   %uint_256 = OpConstant %uint 256\n%_ptr_StorageBuffer_float = OpTypePointer StorageBuffer %float\n         %78 = OpConstantComposite %v3uint %uint_32 %uint_1 %uint_1\n          %4 = OpFunction %void None %3\n          %5 = OpLabel\n          %8 = OpVariable %_ptr_Function_uint Function\n         %21 = OpVariable %_ptr_Function_19 Function\n         %38 = OpVariable %_ptr_Function_19 Function\n         %43 = OpVariable %_ptr_Function_41 Function\n         %55 = OpVariable %_ptr_Function_41 Function\n         %60 = OpVariable %_ptr_Function_58 Function\n         %14 = OpAccessChain %_ptr_Input_uint %gl_WorkGroupID %uint_0\n         %15 = OpLoad %uint %14\n               OpStore %8 %15\n         %31 = OpIMul %uint %15 %uint_32\n         %33 = OpAccessChain %_ptr_StorageBuffer_v4uint %26 %int_0 %31\n         %37 = OpCooperativeMatrixLoadKHR %19 %33 %int_0 %uint_2 None\n               OpStore %21 %37\n         %39 = OpLoad %19 %21\n               OpStore %38 %39\n         %50 = OpAccessChain %_ptr_StorageBuffer_v4uint %47 %int_0 %31\n         %54 = OpCooperativeMatrixLoadKHR %41 %50 %int_1 %uint_2 None\n               OpStore %43 %54\n         %56 = OpLoad %41 %43\n               OpStore %55 %56\n         %61 = OpLoad %19 %38\n         %62 = OpLoad %41 %55\n         %65 = OpCooperativeMatrixMulAddKHR %58 %61 %62 %64\n               OpStore %60 %65\n         %66 = OpLoad %58 %60\n         %73 = OpIMul %uint %15 %uint_256\n         %75 = OpAccessChain %_ptr_StorageBuffer_float %70 %int_0 %73\n               OpCooperativeMatrixStoreKHR %75 %66 %int_0 %uint_16 None\n               OpReturn\n               OpFunctionEnd\n",
+   "isa": "BB0:\n\ts_mov_b32 s0, s3\n\ts_movk_i32 s3, 0x8000\n\ts_clause 0x1\n\ts_load_b256 s[8:15], s[2:3], null\n\ts_load_b128 s[4:7], s[2:3], 0x20\n\tv_mbcnt_lo_u32_b32 v0, -1, 0\n\ts_delay_alu instid0(VALU_DEP_1) | instskip(NEXT) | instid1(VALU_DEP_1)\n\tv_and_b32_e32 v1, 15, v0\n\tv_lshlrev_b32_e32 v2, 5, v1\n\ts_delay_alu instid0(VALU_DEP_1)\n\tv_lshl_add_u32 v2, s0, 9, v2\n\ts_waitcnt lgkmcnt(0)\n\ts_clause 0x1\n\tbuffer_load_b128 v[4:7], v2, s[8:11], 0 offen\n\tbuffer_load_b128 v[8:11], v2, s[8:11], 0 offen offset:16\n\ts_clause 0x1\n\tbuffer_load_b128 v[12:15], v2, s[12:15], 0 offen\n\tbuffer_load_b128 v[16:19], v2, s[12:15], 0 offen offset:16\n\ts_lshl_b32 s0, s0, 10\n\tv_and_b32_e32 v0, -16, v0\n\tv_lshlrev_b32_e32 v1, 2, v1\n\ts_delay_alu instid0(VALU_DEP_2) | instskip(NEXT) | instid1(VALU_DEP_1)\n\tv_lshlrev_b32_e32 v0, 2, v0\n\tv_add3_u32 v21, s0, 0x100, v0\n\tv_add3_u32 v20, s0, 0x80, v0\n\tv_add3_u32 v23, s0, 0x200, v0\n\tv_add3_u32 v22, s0, 0x180, v0\n\tv_add3_u32 v25, s0, 0x300, v0\n\tv_add3_u32 v24, s0, 0x280, v0\n\tv_add3_u32 v3, v1, s0, v0\n\tv_add3_u32 v0, s0, 0x380, v0\n\tv_add_nc_u32_e32 v21, v21, v1\n\tv_add_nc_u32_e32 v20, v20, v1\n\tv_add_nc_u32_e32 v23, v23, v1\n\tv_add_nc_u32_e32 v22, v22, v1\n\tv_add_nc_u32_e32 v25, v25, v1\n\tv_add_nc_u32_e32 v24, v24, v1\n\tv_add_nc_u32_e32 v0, v0, v1\n\ts_waitcnt vmcnt(0)\n\tv_wmma_f32_16x16x16_f16 v[32:39], v[4:11], v[12:19], 0\n\ts_clause 0x7\n\tbuffer_store_b32 v32, v3, s[4:7], 0 offen\n\tbuffer_store_b32 v33, v20, s[4:7], 0 offen\n\tbuffer_store_b32 v34, v21, s[4:7], 0 offen\n\tbuffer_store_b32 v35, v22, s[4:7], 0 offen\n\tbuffer_store_b32 v36, v23, s[4:7], 0 offen\n\tbuffer_store_b32 v37, v24, s[4:7], 0 offen\n\tbuffer_store_b32 v38, v25, s[4:7], 0 offen\n\tbuffer_store_b32 v39, v0, s[4:7], 0 offen\n\ts_nop 0\n\ts_sendmsg sendmsg(MSG_DEALLOC_VGPRS)\n\ts_endpgm",
    "stats": {
     "vgprs": 48,
     "lds": 0,
     "scratch": 0,
-    "instructions": 50,
-    "code": 352,
+    "instructions": 52,
+    "code": 336,
     "spilled": 0
    },
    "driver": "Mesa 25.2.8-0ubuntu0.24.04.5",
@@ -251,7 +263,9 @@ export const EXAMPLES = {
      "type": "float"
     }
    ],
-   "push": []
+   "push": [],
+   "matrix": true,
+   "loops": false
   }
  },
  "poly": {
@@ -286,7 +300,9 @@ export const EXAMPLES = {
      "type": "float"
     }
    ],
-   "push": []
+   "push": [],
+   "matrix": false,
+   "loops": true
   },
   "64": {
    "glsl": "#version 460\n#extension GL_EXT_control_flow_attributes : require\n// 读一次，算很多次\nlayout(local_size_x = 64) in;\nlayout(binding = 0) readonly buffer X { float x[]; };\nlayout(binding = 1) writeonly buffer Y { float y[]; };\n\nvoid main() {\n  uint i = gl_GlobalInvocationID.x;\n  float v = x[i];\n  float s = 0.5;\n  [[dont_unroll]] for (int k = 0; k < 16; ++k) {\n    s = fma(s, v, 0.25);\n    s = fma(s, v, 0.125);\n    s = fma(s, v, 0.75);\n    s = fma(s, v, 0.375);\n  }\n  y[i] = s;\n}\n",
@@ -319,7 +335,9 @@ export const EXAMPLES = {
      "type": "float"
     }
    ],
-   "push": []
+   "push": [],
+   "matrix": false,
+   "loops": true
   }
  },
  "share": {
@@ -354,7 +372,9 @@ export const EXAMPLES = {
      "type": "float"
     }
    ],
-   "push": []
+   "push": [],
+   "matrix": false,
+   "loops": false
   },
   "64": {
    "glsl": "#version 460\n// 同组的线程通过共享内存交换数据\nlayout(local_size_x = 64) in;\nlayout(binding = 0) readonly buffer X { float x[]; };\nlayout(binding = 1) writeonly buffer Y { float y[]; };\nshared float box[64];\n\nvoid main() {\n  uint me = gl_LocalInvocationID.x;\n  uint i = gl_GlobalInvocationID.x;\n  box[me] = x[i];\n  barrier();\n  y[i] = box[me] + box[(me + 1) & 63] + box[(me + 32) & 63];\n}\n",
@@ -387,7 +407,9 @@ export const EXAMPLES = {
      "type": "float"
     }
    ],
-   "push": []
+   "push": [],
+   "matrix": false,
+   "loops": false
   }
  },
  "together": {
@@ -422,7 +444,9 @@ export const EXAMPLES = {
      "type": "uint"
     }
    ],
-   "push": []
+   "push": [],
+   "matrix": false,
+   "loops": false
   },
   "64": {
    "glsl": "#version 460\n// 同样读 4 次，但地址一开始就都知道\nlayout(local_size_x = 64) in;\nlayout(binding = 0) readonly buffer X { uint x[]; };\nlayout(binding = 1) writeonly buffer Out { uint result[]; };\n\nvoid main() {\n  uint i = gl_GlobalInvocationID.x;\n  uint n = gl_NumWorkGroups.x * 64;\n  uint a = x[i];\n  uint b = x[i + n];\n  uint c = x[i + 2 * n];\n  uint d = x[i + 3 * n];\n  result[i] = a ^ b ^ c ^ d;\n}\n",
@@ -455,7 +479,9 @@ export const EXAMPLES = {
      "type": "uint"
     }
    ],
-   "push": []
+   "push": [],
+   "matrix": false,
+   "loops": false
   }
  }
 };

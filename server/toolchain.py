@@ -98,6 +98,8 @@ def reflect(glsl: str, folder: Path) -> dict:
         "local": [int(one) for one in size.groups()],
         "buffers": sorted(buffers, key=lambda one: one["binding"]),
         "push": push,
+        "matrix": "OpCapability CooperativeMatrixKHR" in text,
+        "loops": "OpLoopMerge" in text,
     }
 
 

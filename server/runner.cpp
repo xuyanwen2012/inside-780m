@@ -2,7 +2,8 @@
 //
 //   runner FILE.spv LANES X,Y,Z BINDINGS PUSH SECONDS
 //     LANES     subgroup size, 32 or 64
-//     BINDINGS  binding.bytes.kind,...   kind f: floats 0 to 2, u: a random cycle through all elements, z: zeros
+//     BINDINGS  binding.bytes.kind,...   kind f: floats 0 to 2, u: a random cycle through all elements,
+//               h: 16-bit floats 0 to 2 in steps of 1/4, z: zeros
 //     PUSH      up to 32 numbers: 2.0 is a float, 2 is an integer, - is none
 //     SECONDS   how long to measure, after a warm-up of 0.3 s that lets the clock rise; 0: one dispatch and no more
 //
@@ -141,6 +142,9 @@ int main(int argc, char** argv) {
             std::vector<uint32_t> next(words);
             for (uint32_t i = 0; i < words; ++i) next[order[i]] = order[(i + 1) % words];
             std::memcpy(one.data, next.data(), words * 4ull);
+        } else if (one.kind == 'h') {
+            const uint32_t quarters[] = {0, 0x3400, 0x3800, 0x3a00, 0x3c00, 0x3d00, 0x3e00, 0x3f00, 0x4000};
+            for (uint32_t i = 0; i < words; ++i) one.data[i] = quarters[2 * i % 9] | quarters[(2 * i + 1) % 9] << 16;
         } else {
             for (uint32_t i = 0; i < words; ++i) {
                 const float value = one.kind == 'f' ? float(i % 201) / 100.0f : 0.0f;

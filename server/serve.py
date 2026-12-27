@@ -6,7 +6,8 @@
     serve.py --gpu local          and runs shaders on this machine
 
 Only this computer can reach it. Before a shader goes to the GPU it runs on the CPU with Mesa's lavapipe: one that never
-ends is stopped there, where it does no harm, and its results are what the GPU's are compared with.
+ends is stopped there, where it does no harm, and its results are what the GPU's are compared with. Lavapipe has no
+cooperative matrices: shaders with them may not have loops, and nobody checks their results.
 """
 
 from __future__ import annotations
@@ -28,19 +29,23 @@ import toolchain
 from toolchain import ToolError, translate
 
 ROOT = Path(__file__).resolve().parent.parent
-SIZES = {"float": 4, "uint": 4}
 LARGEST = 256 * 2**20
 one_at_a_time = Lock()
 
 
 def arguments(about: dict, lanes: int, groups: int, seconds: float) -> list[str]:
-    """What the runner needs to know: buffers four times as large as one element for each thread."""
+    """What the runner needs to know: their size and what to put in.
+
+    There is room for 4 numbers for each thread, or 8 if they are not whole numbers. A shader with cooperative matrices
+    gets 16-bit floats in its uvec buffers: that is how such shaders usually load their matrices.
+    """
     threads = groups * about["local"][0] * about["local"][1] * about["local"][2]
     buffers = []
     for one in about["buffers"]:
         size = 4 * int(one["type"][-1]) if one["type"][-1:] in "234" and one["type"] else 4
-        bytes_ = min(LARGEST, max(2**20, 4 * threads * size))
-        kind = "f" if one["type"].startswith("float") else "u" if one["type"] == "uint" else "z"
+        packed = about["matrix"] and one["type"].startswith("uint") and size > 4
+        kind = "f" if one["type"].startswith("float") else "h" if packed else "u" if one["type"] == "uint" else "z"
+        bytes_ = min(LARGEST, max(2**20, (8 if kind == "f" else 4) * threads * size))
         buffers.append(f"{one['binding']}.{bytes_}.{kind}")
     push = ["2.0" if one["type"].startswith("float") else "2" for one in about["push"]]
     return [str(lanes), f"{groups},1,1", ",".join(buffers) or "-", ",".join(push) or "-", str(seconds)]
@@ -91,7 +96,9 @@ def work(what: str, job: dict, gpu: str, peer: str) -> dict:
         code = toolchain.spirv(job["glsl"], Path(folder))
         about = toolchain.reflect(job["glsl"], Path(folder))
         args = arguments(about, lanes, groups, 1.0 if what == "run" else 0)
-        cpu = on_the_cpu(code, args)
+        if about["matrix"] and about["loops"]:
+            raise ToolError("CPU 上的 lavapipe 不能算 cooperative matrix，没法先确认循环会结束，所以没有送到 GPU。请把循环展开。")
+        cpu = None if about["matrix"] else on_the_cpu(code, args)
         order = {"what": what, "spirv": base64.b64encode(code.read_bytes()).decode(), "arguments": args, "peer": peer}
     host = Path(__file__).with_name("host.py")
     if gpu == "local":
@@ -105,7 +112,7 @@ def work(what: str, job: dict, gpu: str, peer: str) -> dict:
     if "error" in result:
         raise ToolError(result["error"])
     if what == "run":
-        result["matches"] = same(cpu, result, about)
+        result["matches"] = same(cpu, result, about) if cpu else None
     return result
 
 

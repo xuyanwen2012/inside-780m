@@ -53,7 +53,7 @@ class Service(unittest.TestCase):
             with self.subTest(source.stem):
                 status, answer = self.ask("run", glsl=source.read_text())
                 self.assertEqual(status, 200, answer)
-                self.assertTrue(answer["matches"])
+                self.assertIs(answer["matches"], None if source.stem == "matmul" else True)
                 self.assertGreater(answer["median_ns"], 0)
 
     def test_the_results_are_right(self) -> None:
@@ -63,6 +63,12 @@ class Service(unittest.TestCase):
         found = [struct.unpack("f", struct.pack("I", word))[0] for word in answer["buffers"][1]["words"]]
         for i, value in enumerate(found):
             self.assertAlmostEqual(value, 3 * (i % 201) / 100, places=5)
+
+    def test_matrices_are_not_claimed_to_be_checked(self) -> None:
+        glsl = (ROOT / "shaders/matmul.comp").read_text()
+        status, answer = self.ask("run", glsl=glsl.replace("void main() {", "void main() { for (uint i = 0; i < c.length(); ++i) c[i] = 1;"))
+        self.assertEqual(status, 422, answer)
+        self.assertIn("循环", answer["error"])
 
     def test_compile_errors_come_back(self) -> None:
         status, answer = self.ask("compile", glsl="#version 460\nvoid main() { nonsense; }")

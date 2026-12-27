@@ -5,16 +5,15 @@
 layout(local_size_x = 32) in;
 layout(binding = 0) readonly buffer A { uvec4 a[]; };
 layout(binding = 1) readonly buffer B { uvec4 b[]; };
-layout(binding = 2) buffer C { float c[]; };
+layout(binding = 2) writeonly buffer C { float c[]; };
 
 #define MAT(T, use) coopmat<T, gl_ScopeSubgroup, 16, 16, use>
 void main() {
+  uint group = gl_WorkGroupID.x;
   MAT(float16_t, gl_MatrixUseA) x;
   MAT(float16_t, gl_MatrixUseB) y;
-  MAT(float, gl_MatrixUseAccumulator) z;
-  coopMatLoad(x, a, 0, 2, gl_CooperativeMatrixLayoutRowMajor);
-  coopMatLoad(y, b, 0, 2, gl_CooperativeMatrixLayoutColumnMajor);
-  coopMatLoad(z, c, 0, 16, gl_CooperativeMatrixLayoutRowMajor);
-  z = coopMatMulAdd(x, y, z);
-  coopMatStore(z, c, 0, 16, gl_CooperativeMatrixLayoutRowMajor);
+  coopMatLoad(x, a, group * 32, 2, gl_CooperativeMatrixLayoutRowMajor);
+  coopMatLoad(y, b, group * 32, 2, gl_CooperativeMatrixLayoutColumnMajor);
+  MAT(float, gl_MatrixUseAccumulator) z = coopMatMulAdd(x, y, MAT(float, gl_MatrixUseAccumulator)(0.0));
+  coopMatStore(z, c, group * 256, 16, gl_CooperativeMatrixLayoutRowMajor);
 }

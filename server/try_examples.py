@@ -7,11 +7,15 @@ Takes the gpu-lab lock for each run, like the service, and stops at the first re
 """
 
 import json
+import struct
 import sys
 import time
 
 from serve import ROOT, work
 from toolchain import ToolError
+
+# Row 0 of the first matrix times each column of the second, both filled with 0, 1/4 ... 2 again and again.
+PRODUCT = [sum(k % 9 * ((16 * j + k) % 9) for k in range(16)) / 16 for j in range(16)]
 
 
 def main() -> None:
@@ -21,7 +25,10 @@ def main() -> None:
             result = work("run", {"glsl": source.read_text(), "lanes": 32, "groups": 1024}, sys.argv[1], "")
         except ToolError as problem:
             sys.exit(f"{source.stem}: {problem}")
-        result.pop("buffers")
+        buffers = result.pop("buffers")
+        if source.stem == "matmul":  # the CPU cannot do it, but the product of what the runner puts in is known
+            found = [struct.unpack("f", struct.pack("I", word))[0] for word in buffers[2]["words"]]
+            result["matches"] = found == PRODUCT
         print(json.dumps({"shader": source.stem, "seconds": round(time.monotonic() - start, 1)} | result), flush=True)
 
 

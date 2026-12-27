@@ -21,8 +21,8 @@ export const LESSONS = {
   together: {
     title: "together：同样读 4 次，一起发", params: { level: "L2", waves: 1 },
     see: "4 条 buffer_load 连着发出去，只等一趟。",
-    quiz: { ask: "和 chase 相比，它大约快几倍？", options: ["一样快", "快 1.3 倍", "快 3 倍多"], right: 2,
-      why: "读取的次数一样，等待的趟数从 4 变成 1。优化时先数趟数，再数次数。" },
+    quiz: { ask: "数据在 L2，只有 1 个波次。和 chase 相比，它大约快几倍？", options: ["一样快", "快 1.3 倍", "快 3 倍多"], right: 2,
+      why: "读取的次数一样，等待的趟数从 4 变成 1。真机上派发 1024 组时只快 1.8 倍（28 µs 对 16 µs），因为别的波次已经填上了一部分等待。" },
   },
   share: {
     title: "share：共享内存和 barrier", params: { level: "L2", waves: 4 },
@@ -40,7 +40,7 @@ export const LESSONS = {
     title: "matmul：一条指令算 4096 次乘加", params: { level: "L2", waves: 8 },
     see: "cooperative matrix 编译成一条 v_wmma 指令，前后的读写比它自己多得多。",
     quiz: { ask: "想让矩阵乘单元一直忙，最该做什么？", options: ["读一次数据，多做几次矩阵乘", "多加几次读取"], right: 0,
-      why: "这个例子读 12 次才乘 1 次。真实的核会把数据留在寄存器和共享内存里反复用。" },
+      why: "这个例子读 4 次、写 8 次，才乘 1 次。真实的核会把数据留在寄存器和共享内存里反复用。" },
   },
 };
 
