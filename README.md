@@ -1,4 +1,8 @@
-# 看懂 Radeon 780M
+# 看懂 Radeon 780M / Inside the Radeon 780M
+
+**<https://xuyanwen2012.github.io/inside-780m/>**
+
+An interactive explainer of an RDNA3 integrated GPU for people who know how a CPU works: its parts, and a compute shader followed from GLSL to machine code and through every wave and lane. The page is in English and Chinese, the notes below are in Chinese.
 
 页面有英文和中文，右上角切换，默认英文。文字在 `web/js/*.en.js` 和 `*.zh.js`，题目在 `web/js/questions.js`，零散的写成 `t("English", "中文")`。
 
@@ -51,7 +55,7 @@ server/install_host.sh rocky-ryzen
 
 | 目录 | 内容 |
 |---|---|
-| `web/` | 页面，没有依赖。`js/isa.js` 读机器码，`js/emulate.js` 执行它，`js/gpu.js` 推算整块 GPU 的时间，`js/watch.js` 画出来 |
+| `web/` | 页面，推送到 `main` 后自动发布（`.github/workflows/pages.yml`）。没有依赖。`js/isa.js` 读机器码，`js/emulate.js` 执行它，`js/gpu.js` 推算整块 GPU 的时间，`js/watch.js` 画出来 |
 | `shaders/` | 例子的 GLSL |
 | `server/serve.py` | 本地服务，只接受本机访问 |
 | `server/host.py` | 在有 780M 的机器上运行 |
