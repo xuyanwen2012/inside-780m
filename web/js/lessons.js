@@ -27,6 +27,7 @@ export const LESSONS = {
   share: {
     title: "share：共享内存和 barrier", params: { level: "L2", waves: 4 },
     see: "先把数据写进共享内存，再用 s_barrier 等全组到齐，然后读邻居写的值。",
+    see64: "一个 64 宽的波次正好是整个工作组，不用等别人。所以编译器去掉了共享内存和 barrier，改用 ds_bpermute 和 v_permlane64 在通道之间直接交换数据。",
     quiz: { ask: "每组 64 个线程，一个波次 32 个线程。barrier 要等几个波次？", options: ["1 个", "2 个", "所有工作组"], right: 1,
       why: "barrier() 只管同一个工作组，这里是 2 个波次。跨工作组要用驱动里的 pipeline barrier。" },
   },

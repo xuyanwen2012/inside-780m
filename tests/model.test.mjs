@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { COUNTED } from "../web/data/counted.js";
 import { EXAMPLES } from "../web/data/examples.js";
 import { parse, explain, path } from "../web/js/isa.js";
 import { CHIP, DRAM_SHARE, channel, fit, floors, simulate } from "../web/js/model.js";
@@ -84,4 +85,16 @@ test("floors agree with performance.md", () => {
 test("a stride of 1024 stays on one channel", () => {
   const used = (stride) => new Set(Array.from({ length: 16 }, (_, i) => channel(i * stride))).size;
   assert.deepEqual([256, 512, 1024, 8192, 8448].map(used), [4, 2, 1, 1, 4]);
+});
+
+test("the hardware counted what the machine code says", () => {
+  for (const [name, counted] of Object.entries(COUNTED)) {
+    const { code } = parse(EXAMPLES[name]["32"].isa);
+    const waves = (test) => 2048 * code.filter(test).length;
+    assert.equal(waves((one) => one.unit === "valu"), counted["VALU Instructions"], name);
+    assert.equal(waves((one) => one.unit === "salu"), counted["SALU Instructions"], name);
+    assert.equal(waves((one) => one.unit === "lds"), counted["LDS Instructions"], name);
+    assert.equal(waves((one) => one.unit === "vmem" && one.load), counted["VMEM Load Instructions"], name);
+    assert.equal(waves((one) => one.unit === "vmem" && one.store), counted["VMEM Store Instructions"], name);
+  }
 });

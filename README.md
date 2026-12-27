@@ -29,7 +29,7 @@ server/install_host.sh rocky-ryzen
 2. 那台机器去拿 gpu-lab 锁。锁被别人拿着就马上返回，不等待，也不打断。
 3. 预热 0.3 秒，测 1 秒，返回时间、时钟和前 16 个结果，并和 CPU 的结果比较。
 
-“数 counter” 用的是 gpu-guard 的 `capture.py --counters`，要先由人打开守护。如果守护要求对端地址，用 `--peer` 传给它。
+“数 counter” 用的是 gpu-guard 的 `capture.py --counters`，要先由人打开守护。启动服务时用 `--peer` 给出守护认识的这台电脑的地址，否则不能数。
 
 `server/try_examples.py rocky-ryzen` 把 7 个例子各跑一次，并核对结果。
 

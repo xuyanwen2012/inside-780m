@@ -2,6 +2,7 @@
 import { h, s, $, choice, slider, quiz, number, still } from "./dom.js";
 import { EXAMPLES } from "../data/examples.js";
 import { RECORDED } from "../data/recorded.js";
+import { COUNTED } from "../data/counted.js";
 import { LESSONS, START_GLSL } from "./lessons.js";
 import { UNITS, parse, explain, path } from "./isa.js";
 import { CHIP, fit, floors } from "./model.js";
@@ -52,7 +53,7 @@ function write() {
     h("div", {}, editor, own ? h("div", { class: "row" }, service ? go : "", h("button", { type: "button", text: "换回开头的例子", onclick: () => { state.draft = START_GLSL; render(); } })) : "", error,
       own && !service ? h("p", { class: "note", text: "编译自己的代码需要在电脑上打开本地服务：在仓库目录运行 python3 server/serve.py，再打开它给出的地址。没有服务时，可以用上面 7 个已经编译好的例子。" }) : "",
       own ? h("p", { class: "small", text: "支持 storage buffer 和 push constant，不支持图像。" }) : h("button", { type: "button", text: "拿它来改", onclick: () => { state.draft = form.glsl; pick("own"); } })),
-    h("div", {}, lesson() ? section("看什么", h("p", { text: lesson().see })) : "",
+    h("div", {}, lesson() ? section("看什么", h("p", { text: (state.lanes === 64 && lesson().see64) || lesson().see })) : "",
       section(`你写的是 1 个线程，硬件一次跑 ${state.lanes} 个`,
         h("p", { text: `一个工作组有 ${threads} 个线程，每 ${state.lanes} 个捆成一个波次，共 ${wavesPerGroup()} 个波次。同一个波次的线程一起执行同一条指令。` }), pack),
       lesson() ? quiz(lesson().quiz) : ""));
@@ -214,11 +215,10 @@ function live() {
     tally.disabled = true;
     try {
       const wanted = +groups.querySelector("input").value, got = await ask("counters", { glsl: form.glsl, lanes: state.lanes, groups: wanted });
-      const each = expected(), waves = wanted * wavesPerGroup();
-      const known = { Waves: waves, "VALU Instructions": waves * each[1][1], "SALU Instructions": waves * each[2][1], "LDS Instructions": waves * each[3][1], "VMEM Load Instructions": waves * each[4][1], "VMEM Store Instructions": waves * each[5][1] };
+      const waves = wanted * wavesPerGroup(), known = Object.fromEntries(expected().map(([, each, name]) => [name, each * waves]));
       out.replaceChildren(h("p", { text: "左边是硬件数的，右边是由机器码推算的。" }),
         h("dl", { class: "counts" }, Object.entries(got.counters).map(([name, value]) => h("div", {}, h("dt", { text: name }), h("dd", {}, number(value), known[name] === undefined ? "" : h("small", { text: `  推算 ${number(known[name])}` }))))),
-        h("p", { class: "small", text: "时钟固定在 938 MHz，时间不能当成平时的时间。" }));
+        h("p", { class: "small", text: "时钟固定在 938 MHz，时间不能当成平时的时间。写内存显示 0 不等于没有写：少量数据会先留在 L2。VALU Busy 会低估矩阵乘。" }));
     } catch (problem) { out.replaceChildren(h("pre", { class: "error", role: "alert", text: problem.message })); }
     tally.disabled = false;
   });
@@ -229,7 +229,17 @@ function live() {
 function expected() {
   const order = path(program.code, state.params.trips).map((at) => program.code[at]);
   const sum = (test) => order.filter(test).length;
-  return [["波次", 1], ["向量指令", sum((one) => one.unit === "valu")], ["标量指令", sum((one) => one.unit === "salu")], ["共享内存指令", sum((one) => one.unit === "lds")], ["读内存的指令", sum((one) => one.unit === "vmem" && one.load)], ["写内存的指令", sum((one) => one.unit === "vmem" && one.store)]];
+  return [["波次", 1, "Waves"], ["向量指令", sum((one) => one.unit === "valu"), "VALU Instructions"], ["标量指令", sum((one) => one.unit === "salu"), "SALU Instructions"], ["共享内存指令", sum((one) => one.unit === "lds"), "LDS Instructions"], ["读内存的指令", sum((one) => one.unit === "vmem" && one.load), "VMEM Load Instructions"], ["写内存的指令", sum((one) => one.unit === "vmem" && one.store), "VMEM Store Instructions"]];
+}
+
+/** The counters of a real dispatch next to what the machine code says. */
+function checked() {
+  const counted = state.lanes === 32 && COUNTED[state.name];
+  if (!counted) return "";
+  const waves = 1024 * wavesPerGroup();
+  const rows = expected().map(([name, each, counter]) => ({ name, hardware: counted[counter], ours: each * waves }));
+  return section("真机数过一次", h("p", { text: "1024 个工作组，2026-12-27 在 780M 上抓取。" }),
+    h("dl", { class: "counts" }, rows.map(({ name, hardware, ours }) => h("div", {}, h("dt", { text: name }), h("dd", {}, number(hardware), h("small", { text: hardware === ours ? "  和推算一样" : `  推算 ${number(ours)}` }))))));
 }
 
 function count() {
@@ -239,7 +249,7 @@ function count() {
       h("p", { text: "counter 不神秘：每个波次执行一条指令，对应的计数器就加 1。所以大部分数可以先自己算出来，再和硬件对。对不上的地方，就是值得查的地方。" }),
       h("dl", { class: "counts" }, rows.map(([name, each]) => h("div", {}, h("dt", { text: name }), h("dd", {}, number(each * waves), each !== 1 || name !== "波次" ? h("small", { text: ` = ${waves} × ${each}` }) : "")))),
       h("p", { class: "small", text: `由机器码推算。每组 ${wavesPerGroup()} 个波次${program.code.some((one) => one.branch && one.target <= one.at) ? `，循环按 ${state.params.trips} 圈算` : ""}。` })),
-      section("在真机上跑一次", live()),
+      checked(), section("在真机上跑一次", live()),
       quiz({ ask: "同一个 dispatch 单独跑一次，比连续跑一千次慢一倍多。先怀疑什么？", options: ["缓存没有预热", "时钟没有升上来", "驱动在编译"], right: 1,
         why: "780M 空闲时是 0.8 GHz，要连续忙约 0.13 秒才升到 2.8 GHz。" })),
     recorded());
