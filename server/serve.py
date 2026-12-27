@@ -92,6 +92,8 @@ def work(what: str, job: dict, gpu: str, peer: str) -> dict:
     groups, lanes = int(job["groups"]), int(job["lanes"])
     if not 1 <= groups <= 4096:
         raise ToolError("工作组要在 1 到 4096 之间")
+    if what == "counters" and not peer:
+        raise ToolError("数 counter 要守护，守护要知道这台电脑的地址：启动时加上 --peer 地址")
     with tempfile.TemporaryDirectory() as folder:
         code = toolchain.spirv(job["glsl"], Path(folder))
         about = toolchain.reflect(job["glsl"], Path(folder))
