@@ -1,22 +1,24 @@
 <!DOCTYPE html>
-<html lang="zh-CN"><head><meta charset="utf-8">
-<title>看懂 Radeon 780M</title>
-<meta name="claude:search" content="中文的 Radeon 780M（RDNA3）交互式教学工具。点开芯片图逐级放大，看一个 GLSL compute shader 怎样变成机器码、派发、执行，再看真机录下来的 counter，还有内存通道、roofline 和时钟三个实验。黄底，黑色芯片图。An interactive GPU architecture explainer and shader execution visualizer.">
+<html lang="en"><head><meta charset="utf-8">
+<title>Inside the Radeon 780M</title>
+<meta name="description" content="An interactive explainer of the Radeon 780M (RDNA3): zoom into the chip, follow a compute shader from GLSL to machine code to counters, and try three experiments. In English and Chinese.">
+<meta name="claude:search" content="Interactive explainer of the Radeon 780M (RDNA3) in English and Chinese. Zoom into a map of the chip, follow a GLSL compute shader through machine code, dispatch and execution to recorded counters, and try three experiments on memory channels, roofline and clock. Yellow page, black chip map. 看懂 Radeon 780M，中英双语交互式教学工具。">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;700;900&display=swap">
 <link rel="stylesheet" href="style.css">
 </head><body>
-<header><div><a class="logo" href="#chip">看懂 Radeon 780M</a>
-<nav aria-label="主导航"><a href="#chip" data-view="chip">芯片</a><a href="#write" data-view="journey">跟一个 shader 走</a><a href="#labs" data-view="labs">做实验</a></nav></div></header>
+<header><div><a class="logo" href="#chip" data-zh="看懂 Radeon 780M">Inside the Radeon 780M</a>
+<nav aria-label="Main" data-zh-label="主导航"><a href="#chip" data-view="chip" data-zh="芯片">The chip</a><a href="#write" data-view="journey" data-zh="跟一个 shader 走">Follow a shader</a><a href="#labs" data-view="labs" data-zh="做实验">Experiments</a></nav>
+<div id="language" role="group" aria-label="Language" data-zh-label="语言"><button type="button" value="en" lang="en">English</button><button type="button" value="zh" lang="zh-CN">中文</button></div></div></header>
 <main>
 <div id="view-chip">
-<div class="stagewide"><nav id="trail" aria-label="现在看的位置"></nav>
-<div class="explore"><div class="scroll"><svg id="map" viewBox="0 0 1200 700" role="group" aria-label="Radeon 780M 的结构图，点一块可以放大"></svg></div>
+<div class="stagewide"><nav id="trail" aria-label="Where you are" data-zh-label="现在看的位置"></nav>
+<div class="explore"><div class="scroll"><svg id="map" viewBox="0 0 1200 700" role="group" aria-label="Map of the Radeon 780M. Click a block to zoom in" data-zh-label="Radeon 780M 的结构图，点一块可以放大"></svg></div>
 <aside id="about" aria-live="polite"></aside></div>
-<p class="small">示意图，不按比例。数量和大小是真实的。</p></div>
-<section class="band"><div class="two"><div><h2>五次读取，同时出发</h2><p>同一个 SIMD 往五个地方各发一次读取，看谁先回来。动画按 2.8 GHz 下实测的周期数播放，放慢了约 2500 万倍。</p><button id="run-race" class="main" type="button">出发</button></div><div id="race"><p class="mut">按“出发”，看上面的芯片图。</p></div></div></section>
+<p class="small" data-zh="示意图，不按比例。数量和大小是真实的。">A diagram, not to scale. The counts and sizes are real.</p></div>
+<section class="band"><div class="two"><div><h2 data-zh="五次读取，同时出发">Five reads leave together</h2><p data-zh="同一个 SIMD 往五个地方各发一次读取，看谁先回来。动画按 2.8 GHz 下实测的周期数播放，放慢了约 2500 万倍。">One SIMD sends a read to each of five places. Which one is back first? The animation uses cycle counts measured at 2.8 GHz, slowed down about 25 million times.</p><button id="run-race" class="main" type="button" data-zh="出发">Go</button></div><div id="race"></div></div></section>
 </div>
-<div id="view-journey" hidden><div class="wrap"><div id="shader"></div><h1 id="step-title"></h1><nav id="steps" aria-label="步骤"></nav><div id="step"></div><div id="onward"></div></div></div>
+<div id="view-journey" hidden><div class="wrap"><div id="shader"></div><h1 id="step-title"></h1><nav id="steps" aria-label="Steps" data-zh-label="步骤"></nav><div id="step"></div><div id="onward"></div></div></div>
 <div id="view-labs" hidden><div class="wrap" id="labs-here"></div></div>
 </main>
 <script type="module" src="js/app.js"></script>

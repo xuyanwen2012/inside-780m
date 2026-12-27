@@ -1,5 +1,5 @@
 #version 460
-// 同组的线程通过共享内存交换数据
+// Threads of a group exchange data through shared memory
 layout(local_size_x = 64) in;
 layout(binding = 0) readonly buffer X { float x[]; };
 layout(binding = 1) writeonly buffer Y { float y[]; };

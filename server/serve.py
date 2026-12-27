@@ -30,6 +30,7 @@ from toolchain import ToolError, translate
 
 ROOT = Path(__file__).resolve().parent.parent
 LARGEST = 256 * 2**20
+WHY_NOT = {"en": "Start it with --gpu HOST to run shaders.", "zh": "启动时加上 --gpu 主机名 就能运行。"}
 one_at_a_time = Lock()
 
 
@@ -54,7 +55,11 @@ def arguments(about: dict, lanes: int, groups: int, seconds: float) -> list[str]
 def on_the_cpu(code: Path, args: list[str]) -> dict:
     found = sorted(Path("/usr/share/vulkan/icd.d").glob("lvp_icd*.json"))
     if not found:
-        raise ToolError("缺少 lavapipe（lvp_icd.json）。没有它就不能先在 CPU 上确认 shader 会结束，所以不送到 GPU。")
+        raise ToolError(
+            "Lavapipe is missing (lvp_icd.json). Without it nobody can check on the CPU that the shader ends, so it was not"
+            " sent to the GPU.",
+            "缺少 lavapipe（lvp_icd.json）。没有它就不能先在 CPU 上确认 shader 会结束，所以不送到 GPU。",
+        )
     env = {name: value for name, value in os.environ.items() if not name.startswith(("RADV_", "VK_"))}
     try:
         done = subprocess.run(
@@ -66,9 +71,15 @@ def on_the_cpu(code: Path, args: list[str]) -> dict:
     except subprocess.TimeoutExpired:
         endless = True
     if endless:
-        raise ToolError("在 CPU 上跑了 5 秒还没结束，可能有死循环，所以没有送到 GPU。")
+        raise ToolError(
+            "It was still running on the CPU after 5 seconds. It may be an endless loop, so it was not sent to the GPU.",
+            "在 CPU 上跑了 5 秒还没结束，可能有死循环，所以没有送到 GPU。",
+        )
     if done.returncode:
-        raise ToolError("先在 CPU 上试跑时失败了，所以没有送到 GPU：\n" + done.stderr[-800:])
+        raise ToolError(
+            "The trial run on the CPU failed, so it was not sent to the GPU:\n" + done.stderr[-800:],
+            "先在 CPU 上试跑时失败了，所以没有送到 GPU：\n" + done.stderr[-800:],
+        )
     return json.loads(done.stdout)
 
 
@@ -91,15 +102,22 @@ def work(what: str, job: dict, gpu: str, peer: str) -> dict:
     """One dispatch on the GPU: its time, or its counters."""
     groups, lanes = int(job["groups"]), int(job["lanes"])
     if not 1 <= groups <= 4096:
-        raise ToolError("工作组要在 1 到 4096 之间")
+        raise ToolError("Choose 1 to 4096 workgroups", "工作组要在 1 到 4096 之间")
     if what == "counters" and not peer:
-        raise ToolError("数 counter 要守护，守护要知道这台电脑的地址：启动时加上 --peer 地址")
+        raise ToolError(
+            "Counters need the guard, and the guard has to know this computer: start the service with --peer ADDRESS",
+            "数 counter 要守护，守护要知道这台电脑的地址：启动时加上 --peer 地址",
+        )
     with tempfile.TemporaryDirectory() as folder:
         code = toolchain.spirv(job["glsl"], Path(folder))
         about = toolchain.reflect(job["glsl"], Path(folder))
         args = arguments(about, lanes, groups, 1.0 if what == "run" else 0)
         if about["matrix"] and about["loops"]:
-            raise ToolError("CPU 上的 lavapipe 不能算这种尺寸的 cooperative matrix，没法先确认循环会结束，所以没有送到 GPU。请把循环展开。")
+            raise ToolError(
+                "Lavapipe on the CPU cannot do cooperative matrices of this size, so nobody can check that the loop ends, and"
+                " the shader was not sent to the GPU. Please unroll the loop.",
+                "CPU 上的 lavapipe 不能算这种尺寸的 cooperative matrix，没法先确认循环会结束，所以没有送到 GPU。请把循环展开。",
+            )
         cpu = None if about["matrix"] else on_the_cpu(code, args)
         order = {"what": what, "spirv": base64.b64encode(code.read_bytes()).decode(), "arguments": args, "peer": peer}
     host = Path(__file__).with_name("host.py")
@@ -109,10 +127,13 @@ def work(what: str, job: dict, gpu: str, peer: str) -> dict:
         where, env = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", gpu, "python3 inside-780m-host/host.py"], None
     done = subprocess.run(where, env=env, input=json.dumps(order), capture_output=True, text=True, timeout=180)
     if done.returncode:
-        raise ToolError(f"没有连上 {gpu}，或者那边出错：\n" + done.stderr[-800:])
+        raise ToolError(
+            f"Could not reach {gpu}, or something failed there:\n" + done.stderr[-800:],
+            f"没有连上 {gpu}，或者那边出错：\n" + done.stderr[-800:],
+        )
     result = json.loads(done.stdout)
     if "error" in result:
-        raise ToolError(result["error"])
+        raise ToolError(*result["error"])
     if what == "run":
         result["matches"] = same(cpu, result, about) if cpu else None
     return result
@@ -131,6 +152,9 @@ class Handler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(text)
 
+    def refuse(self, status: int, english: str, chinese: str) -> None:
+        self.reply(status, {"error": chinese if self.headers.get("X-Language") == "zh" else english})
+
     def end_headers(self) -> None:
         self.send_header("Cache-Control", "no-cache")
         super().end_headers()
@@ -141,43 +165,43 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_GET(self) -> None:
         if not self.known_host():
-            return self.reply(403, {"error": "只能用 localhost 打开"})
+            return self.refuse(403, "Open this page as localhost", "只能用 localhost 打开")
         if self.path == "/api/status":
             gpu = self.options.gpu
             return self.reply(200, {"compile": True, "run": gpu, "counters": bool(gpu),
-                                    "why": "" if gpu else "启动时加上 --gpu rocky-ryzen 就能运行。"})
+                                    "why": WHY_NOT if not gpu else None})
         return super().do_GET()
 
     def do_POST(self) -> None:
         # A page of another site cannot send this header without asking first, and nobody answers it.
         if not self.known_host() or self.headers.get("X-Inside-780M") != "1":
-            return self.reply(403, {"error": "这个请求不是从本页发出的"})
+            return self.refuse(403, "This request does not come from the page", "这个请求不是从本页发出的")
         size = int(self.headers.get("Content-Length", 0))
         if size > 100_000:
-            return self.reply(413, {"error": "源码太长"})
+            return self.refuse(413, "The source is too long", "源码太长")
         what = self.path.removeprefix("/api/")
         try:
             job = json.loads(self.rfile.read(size))
             if job["lanes"] not in (32, 64):
-                raise ToolError("波次宽度只能是 32 或 64")
+                raise ToolError("A wave has 32 or 64 lanes", "波次宽度只能是 32 或 64")
             if what == "compile":
                 return self.reply(200, translate(job["glsl"], job["lanes"]))
             if what in ("run", "counters") and self.options.gpu:
                 if not one_at_a_time.acquire(blocking=False):
-                    raise ToolError("上一次运行还没结束")
+                    raise ToolError("The last run has not finished yet", "上一次运行还没结束")
                 try:
                     return self.reply(200, work(what, job, self.options.gpu, self.options.peer))
                 finally:
                     one_at_a_time.release()
-            return self.reply(404, {"error": "这个服务没有接上 780M"})
+            return self.refuse(404, "No 780M is connected to this service", "这个服务没有接上 780M")
         except ToolError as problem:
-            return self.reply(422, {"error": str(problem)})
+            return self.refuse(422, str(problem), problem.chinese)
         except (KeyError, TypeError, ValueError) as problem:
-            return self.reply(400, {"error": f"请求不完整：{problem!r}"})
+            return self.refuse(400, f"The request is incomplete: {problem!r}", f"请求不完整：{problem!r}")
         except subprocess.TimeoutExpired:
-            return self.reply(504, {"error": "超时了"})
+            return self.refuse(504, "It took too long", "超时了")
         except (OSError, subprocess.CalledProcessError) as problem:
-            return self.reply(500, {"error": f"工具没有运行起来：{problem}"})
+            return self.refuse(500, f"A tool did not run: {problem}", f"工具没有运行起来：{problem}")
 
 
 def main() -> None:
@@ -187,7 +211,7 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=7800)
     options = parser.parse_args()
     server = ThreadingHTTPServer(("127.0.0.1", options.port), partial(Handler, options=options))
-    print(f"打开 http://localhost:{options.port}", flush=True)
+    print(f"Open http://localhost:{options.port}", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

@@ -68,13 +68,18 @@ class Service(unittest.TestCase):
         glsl = (ROOT / "shaders/matmul.comp").read_text()
         status, answer = self.ask("run", glsl=glsl.replace("void main() {", "void main() { for (uint i = 0; i < c.length(); ++i) c[i] = 1;"))
         self.assertEqual(status, 422, answer)
-        self.assertIn("循环", answer["error"])
+        self.assertIn("unroll the loop", answer["error"])
 
     def test_compile_errors_come_back(self) -> None:
         status, answer = self.ask("compile", glsl="#version 460\nvoid main() { nonsense; }")
         self.assertEqual(status, 422)
         self.assertIn("nonsense", answer["error"])
         self.assertEqual(self.ask("compile", glsl='#version 460\n#include "/etc/passwd"\nvoid main(){}')[0], 422)
+
+    def test_errors_follow_the_language_of_the_page(self) -> None:
+        for language, words in (("en", "#include does not work"), ("zh", "不能用 #include")):
+            headers = {"X-Inside-780M": "1", "X-Language": language}
+            self.assertIn(words, self.ask("compile", headers, glsl='#include "a"')[1]["error"])
 
     def test_a_shader_that_never_ends_stays_away_from_the_gpu(self) -> None:
         start = time.monotonic()
@@ -83,7 +88,7 @@ class Service(unittest.TestCase):
             layout(binding = 0) volatile buffer X { uint x[]; };
             void main() { while (x[0] != 12345u) { x[1] += 1; } }""")
         self.assertEqual(status, 422, answer)
-        self.assertIn("死循环", answer["error"])
+        self.assertIn("endless loop", answer["error"])
         self.assertLess(time.monotonic() - start, 30)
 
     def test_the_lock_of_others_is_respected(self) -> None:
@@ -93,7 +98,7 @@ class Service(unittest.TestCase):
             fcntl.flock(file, fcntl.LOCK_EX)
             status, answer = self.ask("run", glsl=(ROOT / "shaders/axpy.comp").read_text())
         self.assertEqual(status, 422)
-        self.assertIn("别的任务", answer["error"])
+        self.assertIn("another task", answer["error"])
 
     def test_other_sites_are_refused(self) -> None:
         glsl = (ROOT / "shaders/axpy.comp").read_text()

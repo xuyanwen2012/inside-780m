@@ -21,7 +21,11 @@ STATS = {
 
 
 class ToolError(Exception):
-    """Something that the person who wrote the shader should read."""
+    """Something that the person who wrote the shader should read, in English and in Chinese."""
+
+    def __init__(self, english: str, chinese: str = "") -> None:
+        super().__init__(english)
+        self.chinese = chinese or english
 
 
 def driver() -> Path:
@@ -31,7 +35,7 @@ def driver() -> Path:
     own = sorted((Path.home() / "tools").glob("mesa-*/share/vulkan/icd.d/radeon_icd*.json"))
     system = sorted(Path("/usr/share/vulkan/icd.d").glob("radeon_icd*.json"))
     if not own + system:
-        raise ToolError("没有找到 RADV 驱动（radeon_icd.json）")
+        raise ToolError("There is no RADV driver here (radeon_icd.json)", "没有找到 RADV 驱动（radeon_icd.json）")
     return (own or system)[-1]
 
 
@@ -49,7 +53,7 @@ def spirv(glsl: str, folder: Path) -> Path:
     source.write_text(glsl)
     # No #include: it could read any file of this machine.
     if re.search(r"^\s*#\s*include", glsl, re.MULTILINE):
-        raise ToolError("这里不能用 #include")
+        raise ToolError("#include does not work here", "这里不能用 #include")
     done = subprocess.run(
         ["glslc", "--target-env=vulkan1.3", "-O", source, "-o", code], capture_output=True, text=True, timeout=20
     )
@@ -69,7 +73,10 @@ def reflect(glsl: str, folder: Path) -> dict:
     text = disassembled(code)
     size = re.search(r"OpExecutionMode %\S+ LocalSize (\d+) (\d+) (\d+)", text)
     if not size:
-        raise ToolError("每组的线程数要直接写成数字，不能用 specialization constant")
+        raise ToolError(
+            "Write the size of the workgroup as numbers, not as specialization constants",
+            "每组的线程数要直接写成数字，不能用 specialization constant",
+        )
     names = dict(re.findall(r'OpName (%\S+) "(.*?)"', text))
     members = {(type_, int(at)): name for type_, at, name in re.findall(r'OpMemberName (%\S+) (\d+) "(.*?)"', text)}
     binding = dict(re.findall(r"OpDecorate (%\S+) Binding (\d+)", text))
@@ -86,14 +93,20 @@ def reflect(glsl: str, folder: Path) -> dict:
             push = [{"name": members.get((to, at), "?"), "type": scalars.get(one, "?")} for at, one in enumerate(structs[to])]
         elif where == "StorageBuffer":
             if descriptor_set.get(variable, "0") != "0" or to not in structs:
-                raise ToolError("storage buffer 要放在 set = 0，而且不能是数组")
+                raise ToolError(
+                    "Storage buffers have to be in set = 0 and cannot be arrays of buffers",
+                    "storage buffer 要放在 set = 0，而且不能是数组",
+                )
             last = structs[to][-1]
             name = names.get(variable) or members.get((to, len(structs[to]) - 1), "?")
             buffers.append(
                 {"binding": int(binding[variable]), "name": name, "type": scalars.get(arrays.get(last, last), "?")}
             )
         elif where in ("Uniform", "UniformConstant"):
-            raise ToolError("目前只支持 storage buffer 和 push constant，不支持图像和 uniform buffer")
+            raise ToolError(
+                "Only storage buffers and push constants work here, no images and no uniform buffers",
+                "目前只支持 storage buffer 和 push constant，不支持图像和 uniform buffer",
+            )
     return {
         "local": [int(one) for one in size.groups()],
         "buffers": sorted(buffers, key=lambda one: one["binding"]),
@@ -126,7 +139,7 @@ def machine_code(code: Path, lanes: int, bindings: list[int]) -> tuple[str, dict
     )
     text = done.stderr + done.stdout
     if done.returncode or "disasm:" not in text:
-        raise ToolError("驱动没有编译出机器码：\n" + text[-1500:])
+        raise ToolError("The driver made no machine code:\n" + text[-1500:], "驱动没有编译出机器码：\n" + text[-1500:])
     lines = text.split("disasm:", 1)[1].split("*** SHADER STATS ***")[0].splitlines()
     isa = [line.split(";")[0].rstrip() for line in lines if re.match(r"\s+[a-z]|BB\d+:", line)]
     stats = {short: int(re.search(rf"^{name}: (\d+)", text, re.MULTILINE)[1]) for name, short in STATS.items()}

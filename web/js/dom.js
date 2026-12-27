@@ -1,4 +1,6 @@
 // Small helpers for the page. Text always goes in as text, never as markup.
+import { t } from "./lang.js";
+
 const SVG = "http://www.w3.org/2000/svg";
 
 function fill(node, props, children) {
@@ -44,16 +46,24 @@ export function quiz({ ask, options, right, why }) {
   const buttons = options.map((text, i) =>
     h("button", { type: "button", text, onclick: () => {
       buttons.forEach((button, k) => { button.dataset.is = k === right ? "right" : k === i ? "wrong" : ""; });
-      reply.textContent = (i === right ? "对。" : `不对，是“${options[right]}”。`) + why;
+      reply.textContent = (i === right ? t("Right. ", "对。") : t(`No, the answer is “${options[right]}”. `, `不对，是“${options[right]}”。`)) + why;
     } }));
-  return h("section", { class: "quiz" }, h("h3", { text: "先猜一猜" }), h("p", { text: ask }), h("div", {}, buttons), reply);
+  return h("section", { class: "quiz" }, h("h3", { text: t("Take a guess first", "先猜一猜") }), h("p", { text: ask }), h("div", {}, buttons), reply);
 }
 
 export const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 export const number = (value) => Math.round(value).toLocaleString("en-US");
+/** What a wave can be doing: its name, a short one for the small boxes, and its colour. */
 export const KINDS = {
-  valu: ["在算（向量）", "#ffd035"], salu: ["标量", "#f4efe2"], smem: ["标量", "#f4efe2"], issue: ["标量", "#f4efe2"],
-  lds: ["发共享内存", "#3fc9ae"], vmem: ["发读写", "#7f9bff"],
-  memory: ["等内存数据", "#34457f"], shared: ["等共享内存或描述符", "#1f5f54"], barrier: ["等 barrier", "#e0604c"],
-  result: ["等自己上一条的结果", "#7a6a34"], unit: ["单元正忙，排队", "#6b665a"],
+  valu: { name: () => t("computing (vector)", "在算（向量）"), short: () => t("vector", "在算"), colour: "#ffd035" },
+  salu: { name: () => t("scalar", "标量"), short: () => t("scalar", "标量"), colour: "#f4efe2" },
+  smem: { name: () => t("scalar", "标量"), short: () => t("scalar", "标量"), colour: "#f4efe2" },
+  issue: { name: () => t("scalar", "标量"), short: () => t("scalar", "标量"), colour: "#f4efe2" },
+  lds: { name: () => t("sending to shared memory", "发共享内存"), short: () => t("shared mem", "发共享内存"), colour: "#3fc9ae" },
+  vmem: { name: () => t("sending a load or store", "发读写"), short: () => t("load/store", "发读写"), colour: "#7f9bff" },
+  memory: { name: () => t("waiting for memory", "等内存数据"), short: () => t("wait: memory", "等内存数据"), colour: "#34457f" },
+  shared: { name: () => t("waiting for shared memory or descriptors", "等共享内存或描述符"), short: () => t("wait: shared", "等共享内存"), colour: "#1f5f54" },
+  barrier: { name: () => t("waiting at a barrier", "等 barrier"), short: () => t("wait: barrier", "等 barrier"), colour: "#e0604c" },
+  result: { name: () => t("waiting for its own last result", "等自己上一条的结果"), short: () => t("wait: result", "等上一条"), colour: "#7a6a34" },
+  unit: { name: () => t("unit busy, queueing", "单元正忙，排队"), short: () => t("wait: unit", "单元正忙"), colour: "#6b665a" },
 };

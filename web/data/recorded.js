@@ -2,7 +2,10 @@
 // Radeon 780M, 938 MHz, Mesa 26.3.3, 2026-12-23, see SOURCES.md
 export const RECORDED = [
  {
-  "title": "4 位线性层，2048 → 8192",
+  "title": {
+   "en": "4-bit linear layer, 2048 → 8192",
+   "zh": "4 位线性层，2048 → 8192"
+  },
   "groups": "64 × 16 × 1",
   "count": 32,
   "matrix": 8388608,
@@ -23,7 +26,10 @@ export const RECORDED = [
   ]
  },
  {
-  "title": "attention 的 softmax",
+  "title": {
+   "en": "Softmax of the attention",
+   "zh": "attention 的 softmax"
+  },
   "groups": "1 × 2048 × 32",
   "count": 16,
   "matrix": 0,
@@ -44,7 +50,10 @@ export const RECORDED = [
   ]
  },
  {
-  "title": "改变张量的形状（view）",
+  "title": {
+   "en": "Reshaping a tensor (view)",
+   "zh": "改变张量的形状（view）"
+  },
   "groups": "256 × 256 × 1",
   "count": 32,
   "matrix": 0,
@@ -65,7 +74,10 @@ export const RECORDED = [
   ]
  },
  {
-  "title": "两个张量逐个相乘",
+  "title": {
+   "en": "Multiplying two tensors element by element",
+   "zh": "两个张量逐个相乘"
+  },
   "groups": "256 × 256 × 1",
   "count": 32,
   "matrix": 0,

@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { COUNTED } from "../web/data/counted.js";
+import { readFileSync } from "node:fs";
+import { PARTS as PARTS_EN } from "../web/js/parts.en.js";
+import { PARTS as PARTS_ZH } from "../web/js/parts.zh.js";
+import { WORDS as WORDS_EN } from "../web/js/lessons.en.js";
+import { WORDS as WORDS_ZH } from "../web/js/lessons.zh.js";
+import { PARAMS } from "../web/js/lessons.js";
 import { EXAMPLES } from "../web/data/examples.js";
 import { parse, explain, path } from "../web/js/isa.js";
 import { CHIP, DRAM_SHARE, channel, fit, floors, simulate } from "../web/js/model.js";
@@ -97,4 +103,17 @@ test("the hardware counted what the machine code says", () => {
     assert.equal(waves((one) => one.unit === "vmem" && one.load), counted["VMEM Load Instructions"], name);
     assert.equal(waves((one) => one.unit === "vmem" && one.store), counted["VMEM Store Instructions"], name);
   }
+});
+
+test("both languages say the same things", () => {
+  const shape = (one) => Array.isArray(one) ? one.map(shape) : typeof one === "object" ? Object.fromEntries(Object.entries(one).map(([key, value]) => [key, shape(value)])) : typeof one === "number" ? one : typeof one;
+  assert.deepEqual(shape(PARTS_EN), shape(PARTS_ZH));
+  assert.deepEqual(shape(WORDS_EN), shape(WORDS_ZH));
+  assert.deepEqual(Object.keys(PARAMS), Object.keys(WORDS_EN));
+  assert.doesNotMatch(JSON.stringify([PARTS_EN, WORDS_EN]), /\p{Script=Han}/u);
+});
+
+test("the examples are the shaders of this repository", () => {
+  for (const [name, forms] of Object.entries(EXAMPLES))
+    for (const form of Object.values(forms)) assert.equal(form.glsl, readFileSync(new URL(`../shaders/${name}.comp`, import.meta.url), "utf8"));
 });

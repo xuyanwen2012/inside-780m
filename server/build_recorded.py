@@ -14,10 +14,10 @@ ROOT = Path(__file__).resolve().parent.parent
 TABLE = "records/2026-12-23-780m-counters/results/llama-1b/counters.csv"
 # start of the shader's name, workgroups, title, matrix instructions of one dispatch (from the shape: m x n x k / 4096)
 WANTED = [
-    ("sarc_linear_q4gsw", "64,16,1", "4 位线性层，2048 → 8192", 2048 * 8192 * 2048 // 4096),
-    ("sarc_sdpa_attn_weights_softmax", "1,2048,32", "attention 的 softmax", 0),
-    ("view_texture", "256,256,1", "改变张量的形状（view）", 0),
-    ("binary_mul", "256,256,1", "两个张量逐个相乘", 0),
+    ("sarc_linear_q4gsw", "64,16,1", {"en": "4-bit linear layer, 2048 → 8192", "zh": "4 位线性层，2048 → 8192"}, 2048 * 8192 * 2048 // 4096),
+    ("sarc_sdpa_attn_weights_softmax", "1,2048,32", {"en": "Softmax of the attention", "zh": "attention 的 softmax"}, 0),
+    ("view_texture", "256,256,1", {"en": "Reshaping a tensor (view)", "zh": "改变张量的形状（view）"}, 0),
+    ("binary_mul", "256,256,1", {"en": "Multiplying two tensors element by element", "zh": "两个张量逐个相乘"}, 0),
 ]
 
 

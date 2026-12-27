@@ -1,5 +1,5 @@
 #version 460
-// 同样读 4 次，但地址一开始就都知道
+// Also 4 loads, but all addresses are known from the start
 layout(local_size_x = 64) in;
 layout(binding = 0) readonly buffer X { uint x[]; };
 layout(binding = 1) writeonly buffer Out { uint result[]; };
