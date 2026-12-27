@@ -1,0 +1,21 @@
+#version 460
+#extension GL_EXT_control_flow_attributes : require
+// Draws a Mandelbrot set. Every pixel leaves the loop after its own number of rounds
+layout(local_size_x = 64) in;
+layout(binding = 0) writeonly buffer Picture { uint rounds[]; };
+
+void main() {
+  uint tile = gl_WorkGroupID.x, me = gl_LocalInvocationID.x;  // a tile has 8 x 8 pixels
+  uint px = (tile & 15) * 8 + (me & 7), py = (tile >> 4) * 8 + (me >> 3);
+  float cx = float(px) * 0.0235 - 2.25, cy = float(py) * 0.0235 - 1.5;
+  float x = 0.0, y = 0.0;
+  uint n = 0;
+  [[dont_unroll]] while (n < 32) {
+    float xx = x * x, yy = y * y;
+    if (xx + yy > 4.0) break;
+    y = 2.0 * x * y + cy;
+    x = xx - yy + cx;
+    ++n;
+  }
+  rounds[py * 128 + px] = n;
+}

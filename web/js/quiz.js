@@ -13,14 +13,18 @@ const topicName = {
 const isExample = (topic) => topic in PARAMS;
 const nameOf = (topic) => topicName[topic]?.() ?? (isExample(topic) ? topic : about(topic).name);
 const groups = () => [
+  [t("Start with these ten", "先做这十道"), []],
   [t("The chip", "芯片"), ["chip", "front", "wgp", "cu", "simd", "slots", "lanes", "lds"]],
   [t("Caches and memory", "缓存和内存"), ["L0", "GL1", "L2", "dram", "cpu", "channels"]],
-  [t("The 7 example shaders", "7 个例子"), Object.keys(PARAMS)],
+  [t("The 9 example shaders", "9 个例子"), Object.keys(PARAMS)],
   [t("From source to counters", "从源码到 counter"), ["compile", "dispatch", "execute", "count"]],
   [t("Limits", "上限"), ["roof", "clock"]],
 ];
 const idsOf = (topic) => QUESTIONS[topic].map((_, i) => `${topic}-${i}`);
-const ALL = groups().flatMap(([, topics]) => topics).flatMap(idsOf);
+// The order: ten questions that need only the Basics page, then everything by topic.
+const FIRST = ["slots-0", "chip-1", "front-1", "front-2", "execute-0", "escape-0", "odd-0", "dispatch-0", "execute-1", "cu-1"];
+const REST = groups().flatMap(([, topics]) => topics).flatMap(idsOf).filter((id) => !FIRST.includes(id));
+const ALL = [...FIRST, ...REST];
 const find = (id) => { const [topic, i] = id.split("-"); return { topic, ...QUESTIONS[topic][i] }; };
 
 /** Question id -> the answer given. */
@@ -46,7 +50,7 @@ function card(id, answered = () => {}) {
       button.setAttribute("aria-pressed", String(k === i));
     });
     reply.replaceChildren(reason(i), first && i !== right ? reason(right) : "",
-      opened.size < options.length ? h("p", { class: "more", text: t("Now click the other answers to see why they are wrong.", "再点其他选项，看看它们错在哪里。") }) : "");
+      opened.size < options.length ? h("p", { class: "more", text: opened.size > 1 ? t("Click the remaining answers to see why they are wrong.", "再点剩下的选项，看看它们错在哪里。") : t("Now click the other answers to see why they are wrong.", "再点其他选项，看看它们错在哪里。") }) : "");
   };
   const buttons = options.map(([text], i) => h("button", { type: "button", text, onclick: () => {
     if (id in answers) return show(i);
@@ -96,7 +100,7 @@ export function drawQuiz(open) {
       now in answers ? h("button", { type: "button", class: "link", text: t("See it on the page", "去看讲它的地方"), onclick: () => open(find(now).topic) }) : "");
     board.replaceChildren(
       h("p", { class: "score" }, h("b", { text: `${done.length - wrong.length} / ${done.length}` }), h("span", { text: left ? t(`right so far, ${left} of ${ALL.length} questions left`, `目前答对的题数。共 ${ALL.length} 题，还剩 ${left} 题`) : t("right, and no questions left", "答对的题数，全部答完了") })),
-      ...groups().map(([name, topics]) => h("div", {}, h("h3", { text: name }), h("div", { class: "cells" }, topics.flatMap((topic) => idsOf(topic).map(cell))))),
+      ...groups().map(([name, topics]) => h("div", {}, h("h3", { text: name }), h("div", { class: "cells" }, (topics.length ? topics.flatMap(idsOf).filter((id) => !FIRST.includes(id)) : FIRST).map(cell)))),
       h("div", { class: "turn" },
         wrong.length ? h("button", { type: "button", text: t(`Try again what was wrong (${wrong.length})`, `重做答错的题（${wrong.length}）`), onclick: () => forget(wrong) }) : "",
         done.length ? h("button", { type: "button", text: t("Start over", "从头再来"), onclick: () => forget(ALL) }) : ""),

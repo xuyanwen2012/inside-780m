@@ -73,26 +73,26 @@ export const QUESTIONS = {
       ]] },
   ],
   wgp: [
-    { right: 1,
+    { right: 2,
       en: ["Each group uses 37 KiB of shared memory. How many groups fit on a WGP?", [
         ["4", "4 groups need 4 × 37 = 148 KiB, but there are only 128."],
-        ["3", "128 ÷ 37 = 3.5, and only whole groups fit, so 3. The other 17 KiB stay unused."],
-        ["2", "2 groups take 74 KiB and leave 54 free, enough for one more."],
+        ["3", "128 ÷ 37 = 3.5 looks right, but our driver keeps a group on one CU, and a CU has 64 KiB of the 128. Two groups of 37 do not fit into 64."],
+        ["2", "One on each CU: 64 ÷ 37 = 1.7, and only whole groups fit. The 27 KiB left on each CU stay unused. Up to 32 KiB per group, 4 would fit."],
       ]],
       zh: ["每组用 37 KiB 共享内存，一个 WGP 最多放几组？", [
         ["4 组", "4 组要 4 × 37 = 148 KiB，可是只有 128 KiB。"],
-        ["3 组", "128 ÷ 37 = 3.5，只能放整组，所以是 3 组。剩下的 17 KiB 空着。"],
-        ["2 组", "2 组用 74 KiB，还剩 54 KiB，够再放一组。"],
+        ["3 组", "128 ÷ 37 = 3.5，看着对，但我们的驱动让一个组只待在一个 CU 上，而一个 CU 只有 128 KiB 里的 64 KiB。64 里放不下两个 37。"],
+        ["2 组", "每个 CU 一组：64 ÷ 37 = 1.7，只能放整组。每个 CU 剩下的 27 KiB 空着。每组不超过 32 KiB 的话，就放得下 4 组。"],
       ]] },
     { right: 1,
       en: ["A group has 256 threads in waves of 32, and each wave uses 128 registers. How many groups fit on a WGP?", [
         ["2", "2 groups are 16 waves, only 4 on each SIMD. The registers are enough for 8."],
-        ["4", "A SIMD fits 1024 ÷ 128 = 8 waves, so a WGP fits 32. A group has 256 ÷ 32 = 8 waves, so 4 groups."],
+        ["4", "A SIMD fits 1024 ÷ 128 = 8 waves, so a CU fits 16. A group has 256 ÷ 32 = 8 waves, so 2 groups on each CU, 4 in all."],
         ["8", "8 groups are 64 waves, 16 on each SIMD. That works up to 64 registers per wave, not with 128."],
       ]],
       zh: ["一组 256 个线程，每个波次 32 个线程、用 128 个寄存器。一个 WGP 放得下几组？", [
         ["2 组", "2 组是 16 个波次，每个 SIMD 才 4 个。寄存器够放 8 个。"],
-        ["4 组", "每个 SIMD 放 1024 ÷ 128 = 8 个波次，一个 WGP 放 32 个。一组有 256 ÷ 32 = 8 个波次，所以是 4 组。"],
+        ["4 组", "每个 SIMD 放 1024 ÷ 128 = 8 个波次，一个 CU 放 16 个。一组有 256 ÷ 32 = 8 个波次，所以每个 CU 放 2 组，一共 4 组。"],
         ["8 组", "8 组是 64 个波次，每个 SIMD 16 个。每个波次最多用 64 个寄存器才行，128 个放不下。"],
       ]] },
     { right: 1,
@@ -109,15 +109,15 @@ export const QUESTIONS = {
   ],
   cu: [
     { right: 1,
-      en: ["Two waves of one group run on different CUs. Through what can they exchange data on the WGP?", [
-        ["The L0 cache", "Each CU has its own L0, and one does not see what is in the other."],
-        ["Shared memory", "Each CU has its own L0, and registers belong to a wave. Shared memory serves all 4 SIMDs of the WGP."],
+      en: ["Two waves of one group run on the two SIMDs of a CU. Through what do they usually exchange data?", [
         ["Vector registers", "A wave can only reach its own registers. To pass a value on, it has to store it somewhere both can read."],
+        ["Shared memory", "Both SIMDs reach the 64 KiB of their CU, and a value is back after about 50 cycles. They could also use a buffer and their common L0, but a read from there takes 98 cycles."],
+        ["The wave slots", "A slot keeps the program counter and the state of one wave. Other waves cannot read it."],
       ]],
-      zh: ["同一组的两个波次在不同的 CU 上。它们在 WGP 里靠什么交换数据？", [
-        ["L0 缓存", "每个 CU 有自己的 L0，互相看不见里面的内容。"],
-        ["共享内存", "每个 CU 有自己的 L0，寄存器属于各个波次。共享内存才是 WGP 里 4 个 SIMD 一起用的。"],
+      zh: ["同一组的两个波次在一个 CU 的两个 SIMD 上。它们通常靠什么交换数据？", [
         ["向量寄存器", "波次只碰得到自己的寄存器。要把值交给别人，得先写到两边都读得到的地方。"],
+        ["共享内存", "两个 SIMD 都够得着自己 CU 的 64 KiB，约 50 个周期就读回来。也可以走 buffer 和共用的 L0，但从那里读要 98 个周期。"],
+        ["波次位", "波次位里放的是一个波次的程序计数器和状态，别的波次读不到。"],
       ]] },
     { right: 1,
       en: ["Both CUs of a WGP keep reading the same 16 KiB table. How many copies are in L0 caches?", [
@@ -649,6 +649,63 @@ export const QUESTIONS = {
         ["524,288", "128 × 8192 × 2048 ÷ 4096。乘 34 个周期，除以 24 个 SIMD，至少要 742,741 个周期。"],
       ]] },
   ],
+  odd: [
+    { right: 2,
+      en: ["48 threads per group, waves of 32. How many of the lanes that the group occupies have a thread?", [
+        ["All of them", "That would need a multiple of 32 threads. The second wave has only 16 threads left for its 32 lanes."],
+        ["Half", "Half is right for the second wave alone: 16 of 32. The first one is full."],
+        ["Three quarters", "48 of 64. The group takes two waves, and 16 lanes of the second one stay empty from start to end."],
+      ]],
+      zh: ["每组 48 个线程，波次宽 32。这个组占用的通道里，有多少条上面有线程？", [
+        ["全部", "那得是 32 的倍数。第二个波次的 32 条通道只分到剩下的 16 个线程。"],
+        ["一半", "只看第二个波次才是一半：32 条里有 16 条。第一个波次是满的。"],
+        ["四分之三", "64 条里的 48 条。这个组占两个波次，第二个波次有 16 条通道从头到尾都空着。"],
+      ]] },
+    { right: 0,
+      en: ["Can the empty lanes of the second wave take threads of the next workgroup?", [
+        ["No", "A wave belongs to one workgroup. Its threads share a barrier and shared memory, so the hardware never mixes groups in a wave. Choose a group size that is a multiple of the wave size."],
+        ["Yes, the dispatcher fills them up", "The dispatcher places whole workgroups, and each one starts with new waves."],
+      ]],
+      zh: ["第二个波次空着的通道，能不能让下一个工作组的线程来坐？", [
+        ["不能", "一个波次只属于一个工作组。组里的线程共用 barrier 和共享内存，所以硬件不会把两个组放进一个波次。每组的线程数要用波次宽度的倍数。"],
+        ["能，派发器会补满", "派发器一次放一整个工作组，每个组都从新的波次开始。"],
+      ]] },
+  ],
+  escape: [
+    { right: 1,
+      en: ["In a wave, 31 pixels leave the loop after 2 rounds and one after 32. How many rounds does the wave go?", [
+        ["About 3", "That is the average of the lanes. The wave does not go by the average."],
+        ["32", "The wave goes round until no lane is left in the loop. 31 lanes sit switched off for 30 rounds."],
+        ["94", "94 would add up all lanes. They run side by side, so rounds are not added."],
+      ]],
+      zh: ["一个波次里，31 个像素转 2 圈就离开循环，还有一个要转 32 圈。这个波次转几圈？", [
+        ["约 3 圈", "这是各条通道的平均数。波次不按平均数走。"],
+        ["32 圈", "要转到没有通道留在循环里为止。31 条通道关着陪了 30 圈。"],
+        ["94 圈", "94 是把所有通道的圈数加起来。它们是并排跑的，不会相加。"],
+      ]] },
+    { right: 0,
+      en: ["The threads of a wave compute 8 × 4 neighbouring pixels instead of pixels spread over the picture. Why is that good?", [
+        ["Neighbours need a similar number of rounds", "Then the lanes leave the loop at about the same time and few of them wait switched off. Work that is alike belongs into the same wave."],
+        ["The loop itself becomes shorter", "Every pixel needs as many rounds as before. Only who shares a wave with whom has changed."],
+        ["It makes no difference", "It does as soon as lanes differ. Spread out, nearly every wave would have one pixel that goes all 32 rounds."],
+      ]],
+      zh: ["一个波次的线程算的是相邻的 8 × 4 个像素，而不是散在整张图上的像素。为什么这样好？", [
+        ["相邻的像素圈数差不多", "于是各条通道差不多同时离开循环，关着等的就少。相似的工作要放进同一个波次。"],
+        ["循环本身变短了", "每个像素要转的圈数没有变，变的只是谁和谁在一个波次里。"],
+        ["没有区别", "只要通道之间不一样，就有区别。散开的话，几乎每个波次里都会有一个要转满 32 圈的像素。"],
+      ]] },
+    { right: 1,
+      en: ["Which instruction switches off the lanes that are done?", [
+        ["s_cbranch_scc1", "A branch moves the whole wave. It jumps back as long as any lane still has work."],
+        ["s_and_not1_wrexec_b32", "It removes the lanes that are done from EXEC and keeps the new mask. If any lane is left, SCC is 1 and the branch after it goes round again."],
+        ["v_cmp_lt_f32", "It only finds out which lanes are done, one bit for each. Nothing is switched off until EXEC is written."],
+      ]],
+      zh: ["哪条指令把算完的通道关掉？", [
+        ["s_cbranch_scc1", "跳转带着整个波次走。只要还有通道没算完，它就跳回去。"],
+        ["s_and_not1_wrexec_b32", "它把算完的通道从 EXEC 里去掉，并留下新的掩码。只要还剩通道，SCC 就是 1，后面的跳转就再转一圈。"],
+        ["v_cmp_lt_f32", "它只是查出哪些通道算完了，每条通道 1 位。写了 EXEC 才会真的关掉。"],
+      ]] },
+  ],
   compile: [
     { right: 2,
       en: ["Where can you see how fast a shader will be?", [
@@ -701,25 +758,25 @@ export const QUESTIONS = {
         ["1.3 倍", "16 ÷ 12 = 1.33，要工作能平均摊开才对。组不能拆，剩下 4 组也要占一轮。"],
         ["2 倍", "剩下的 4 组要单独再跑一轮，这一轮里三分之二的 GPU 空着。Llama 里就有这样的层。"],
       ]] },
-    { right: 1,
-      en: ["The Llama layer has 64 groups and needs 6 rounds. It goes from 208 to 160 registers per wave. How many rounds now?", [
-        ["3", "3 rounds need room for 22 groups at once. There is room for 18."],
-        ["4", "6 waves fit on a SIMD instead of 4, so 3 groups on a WGP and 18 on the GPU. 64 ÷ 18 = 3.6, so 4 rounds. Try it with the sliders."],
-        ["5", "After 4 rounds of 18, all 64 are done. 5 rounds would mean room for at most 15."],
+    { right: 2,
+      en: ["The Llama layer uses 208 registers per wave and 37 KiB per group, and needs 6 rounds. Now it uses 160 registers. How many rounds?", [
+        ["3", "3 rounds need room for 22 groups at once. There is room for 12."],
+        ["4", "By registers alone, 3 groups would fit on a WGP. But a group stays on one CU, and the 64 KiB there hold only one group of 37 KiB."],
+        ["6", "Shared memory still lets only one group on each CU, so 12 at once, as before. It takes both: at most 32 KiB and at most 128 registers. Try it with the sliders."],
       ]],
-      zh: ["Llama 那一层有 64 组，要 6 轮。每个波次的寄存器从 208 降到 160，现在要几轮？", [
-        ["3 轮", "3 轮要同时放得下 22 组，实际放得下 18 组。"],
-        ["4 轮", "每个 SIMD 放 6 个波次而不是 4 个，每个 WGP 放 3 组，整块 GPU 18 组。64 ÷ 18 = 3.6，所以 4 轮。用滑块试试。"],
-        ["5 轮", "每轮 18 组，4 轮就做完了 64 组。要 5 轮的话，一轮最多只放得下 15 组。"],
+      zh: ["Llama 那一层每个波次用 208 个寄存器，每组 37 KiB，要 6 轮。寄存器降到 160 以后，要几轮？", [
+        ["3 轮", "3 轮要同时放得下 22 组，实际放得下 12 组。"],
+        ["4 轮", "只看寄存器，每个 WGP 放得下 3 组。但一个组只待在一个 CU 上，那里的 64 KiB 只放得下一个 37 KiB 的组。"],
+        ["6 轮", "共享内存仍然只让每个 CU 放一组，同时还是 12 组。两样都要减：每组不超过 32 KiB，每个波次不超过 128 个寄存器。用滑块试试。"],
       ]] },
     { right: 1,
-      en: ["The same layer fits 2 groups per WGP by registers and 3 by shared memory. You save shared memory. What changes?", [
-        ["A third group fits", "Shared memory already had room for a third one. It still finds no registers."],
-        ["Nothing", "The smaller limit counts, and that is the registers. Find out what runs out first before you save anything."],
+      en: ["You bring that layer down to 32 KiB of shared memory per group, but it keeps 208 registers per wave. What changes?", [
+        ["Twice as many groups fit", "The memory now has room for two groups on a CU. But with 208 registers a SIMD fits 4 waves, and one group of 8 waves fills both SIMDs."],
+        ["Nothing", "The smaller limit counts, and now that is the registers. Find out everything that runs out before you save anything."],
       ]],
-      zh: ["同一层，按寄存器每个 WGP 放 2 组，按共享内存放 3 组。你省下一些共享内存，会怎样？", [
-        ["能放第三组了", "共享内存本来就放得下第三组，它缺的是寄存器。"],
-        ["没有变化", "起作用的是小的那个上限，也就是寄存器。省之前先看清楚是什么先用完。"],
+      zh: ["把那一层的共享内存降到每组 32 KiB，寄存器还是每个波次 208 个。会怎样？", [
+        ["放得下两倍的组", "共享内存现在够每个 CU 放两组。但用 208 个寄存器时，每个 SIMD 只放 4 个波次，一组 8 个波次就占满了两个 SIMD。"],
+        ["没有变化", "起作用的是小的那个上限，现在是寄存器。省之前先看清楚有哪些会用完。"],
       ]] },
     { right: 2,
       en: ["12 groups would fit, but the dispatch has only 4. How much of the room is empty?", [
@@ -734,6 +791,35 @@ export const QUESTIONS = {
       ]] },
   ],
   execute: [
+    { right: 1,
+      en: ["A wave of 32 has 1 lane left in a loop. What does an instruction in the loop cost now, compared with 32 lanes on?", [
+        ["A 32nd of the time", "The other 31 lanes cannot do anything else meanwhile. They belong to this wave until it ends."],
+        ["The same time", "The vector unit issues one instruction for the wave, no matter how many lanes are on. 31 of 32 lanes compute nothing."],
+        ["32 times as much", "One instruction stays one instruction. The time is the same, only less comes out of it."],
+      ]],
+      zh: ["一个 32 宽的波次，循环里只剩 1 条通道。这时循环里的一条指令，和 32 条通道全开时比，要多久？", [
+        ["三十二分之一的时间", "其他 31 条通道这时也做不了别的事。直到波次结束，它们都属于这个波次。"],
+        ["一样久", "不管开着几条通道，向量单元都是为这个波次发一条指令。32 条里有 31 条什么也没算。"],
+        ["32 倍", "一条指令还是一条指令。时间一样，只是算出来的东西少了。"],
+      ]] },
+    { right: 0,
+      en: ["All 384 wave slots are taken. Does that mean that the GPU is busy?", [
+        ["No", "The waves may all be waiting for memory. Taken slots only say that there is something to choose from. Look at how many lanes are working."],
+        ["Yes", "Slots hold waves, they do not compute. With chase, hundreds of waves are resident and only a few percent of the lanes do anything."],
+      ]],
+      zh: ["384 个波次位全占满了。GPU 是不是就很忙？", [
+        ["不一定", "这些波次可能全在等内存。位置占满，只说明有波次可以挑。要看有多少条通道在算。"],
+        ["是", "波次位只是放着波次，不会计算。跑 chase 时放着几百个波次，却只有百分之几的通道在做事。"],
+      ]] },
+    { right: 1,
+      en: ["A dispatch is nearly done, and one last wave needs 2000 more cycles. What do the other 23 SIMDs do?", [
+        ["They help the last wave", "A wave cannot be split or moved. It stays in its slot until it ends."],
+        ["Nothing, unless another dispatch may run at the same time", "The dispatch ends with its slowest wave. Work of similar size in every group, or a dispatch without a barrier in between, keeps the rest busy."],
+      ]],
+      zh: ["一个 dispatch 快做完了，最后一个波次还要 2000 个周期。其他 23 个 SIMD 在做什么？", [
+        ["帮最后那个波次算", "波次不能拆开，也不能搬家。它在自己的位置上待到结束。"],
+        ["没事做，除非允许别的 dispatch 同时跑", "最慢的波次做完，dispatch 才结束。让每组的工作量差不多，或者中间不放 barrier、让下一个 dispatch 接上，其他部分才有事做。"],
+      ]] },
     { right: 1,
       en: ["The vector unit is busy 95 % of the time. What makes the shader faster?", [
         ["More waves", "More waves fill the time in which the unit has nothing to do. Here that is only 5 %."],

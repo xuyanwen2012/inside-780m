@@ -48,6 +48,7 @@ USES = {
     "subgroupAdd": "y[i] = subgroupAdd(a);",
     "subgroupBroadcastFirst": "y[i] = subgroupBroadcastFirst(a);",
     "subgroupShuffle": "y[i] = subgroupShuffle(a, z[i]);",
+    "a - b": "y[i] = a - b;",
     "integers": "z[i] = z[i] * z[i + 1] + 5u;",
 }
 

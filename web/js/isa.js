@@ -69,14 +69,6 @@ export function parse(text) {
     code.push({ at: code.length, op, rest, text: `${op} ${rest}`.trim(), reads, writes, ...about });
   }
   for (const one of code) if (one.branch) one.target = labels[one.rest.trim()] ?? one.at + 1;
-  // Which lanes are switched on: all, those of the if, or those of the else.
-  let lanes = "all";
-  for (const one of code) {
-    one.lanes = lanes;
-    if (/^v_cmpx|s_and_saveexec/.test(one.op)) lanes = "if";
-    else if (/^s_(and_not1|andn2|xor|or_saveexec)/.test(one.op) && /exec/.test(one.rest)) lanes = "else";
-    else if (/^s_(mov|or)_b/.test(one.op) && /^exec/.test(one.rest)) lanes = "all";
-  }
   // Which waits stand for memory, and how many operations may stay under way.
   for (const one of code) {
     const waits = {};
@@ -125,6 +117,8 @@ const RULES = [
   }],
   [/^s_delay_alu/, "A hint from the compiler: the next instruction needs an earlier result, so better issue other waves first. Without it the result would still be right.", "编译器的提示：后面那条指令要等前面的结果，先去发别的波次更划算。没有它也不会算错。"],
   [/^s_clause/, "A hint: issue the next loads or stores back to back, with no other wave in between.", "提示：后面几条读写要连着发，不要被别的波次插进来。"],
+  [/^s_set_inst_prefetch/, "Tells the hardware how far ahead to fetch code, here for the loop that follows or has just ended.", "告诉硬件提前取多少代码，这里是为了后面或刚结束的循环。"],
+  [/^s_and_not1_wrexec/, "Takes the lanes that are done out of the loop: EXEC now holds only those that still have work. SCC says whether any is left.", "让算完的通道离开循环：EXEC 里只剩还有活的通道。SCC 表示还剩不剩。"],
   [/^s_nop/, "Does nothing for a cycle.", "空一拍。"],
   [/^s_load/, "The scalar unit loads descriptors: where a buffer is and how large. Once for the whole wave is enough.", "用标量单元读描述符：buffer 在哪里、有多大。整个波次读一份就够。"],
   [/^s_buffer_load/, "Loads a value that the whole wave shares, through the scalar cache.", "从 buffer 读一个整个波次共用的值，走标量缓存。"],

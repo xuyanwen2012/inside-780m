@@ -14,5 +14,7 @@
 | 速查里的指令和代价 | `docs/rdna3.md`、`docs/spirv-isa.md`；乘加、矩阵乘和内存是实测，其余是 LLVM 的模型 |
 | 例子的机器码 | Mesa 26.3.3 的 RADV，编译给 780M。别的版本可能不同：25.2.8 编译的 `share` 多读一次共享内存 |
 | axpy 和 share 的 counter | 2026-12-27 在 780M 上用 `tests/jobs/*.json` 和 `capture.py --counters` 抓取，938 MHz |
+| 9 个例子的真机时间（`web/data/timed.js`） | 2026-12-27 在 780M 上测的中位数，Mesa 26.3.3，2799 MHz，512 和 1024 个工作组 |
+| 派发规则：工作组待在一个 CU 里、轮流分给 6 个 WGP、每 4 个或 1 个周期放一个波次、位置 38 个周期后再用 | 从 200 多份已有的线程跟踪里归纳出来的，跟踪本身不在这里 |
 
 `server/compile_only.cpp` 和 `shaders/matmul.comp` 也来自 radeon-780m。
