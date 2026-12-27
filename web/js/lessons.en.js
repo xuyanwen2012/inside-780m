@@ -29,4 +29,13 @@ export const WORDS = {
     title: "matmul: 4096 multiply-adds in one instruction",
     see: "The cooperative matrix becomes one v_wmma instruction, surrounded by many more loads and stores.",
   },
+  odd: {
+    title: "odd: 48 threads do not fill two waves",
+    see: "The code is axpy, only the group has 48 threads. It takes 2 waves of 32, and the second one has 16 lanes without a thread. They cost the same time as working lanes.",
+    see64: "A single wave of 64 carries the 48 threads, and 16 of its lanes have none.",
+  },
+  escape: {
+    title: "escape: every lane leaves the loop when it is done",
+    see: "Each thread computes one pixel of a Mandelbrot set. Lanes that are done switch off, but the wave goes round until its slowest lane is done. Watch the lanes go out in the Execute step.",
+  },
 };

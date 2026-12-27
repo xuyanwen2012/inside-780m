@@ -1,0 +1,447 @@
+// The Execute step: the whole GPU while it runs a dispatch. Workgroups, 384 wave slots, 768 lanes, and one wave in detail.
+import { h, s, choice, slider, still, number, KINDS } from "./dom.js";
+import { t } from "./lang.js";
+import { CHIP } from "./model.js";
+import { UNITS, explain } from "./isa.js";
+import { coloured } from "./code.js";
+import { assemble, asFloat, halfToFloat, ones, runGroup } from "./emulate.js";
+import { PATTERNS, setupOf } from "./inputs.js";
+import { TIMED } from "../data/timed.js";
+import { BUCKETS, during, follow, latest, measure, play, stepAt } from "./gpu.js";
+
+const LEVELS = ["L0", "GL1", "L2", "DRAM"];
+const TONES = ["#ffd035", "#ff8f5a", "#7f9bff", "#3fc9ae", "#f4efe2", "#e0604c", "#c9a2ff", "#a8d08d"];
+const LIGHT = new Set(["valu", "salu", "smem", "issue", "lds", "vmem"]);
+const EMPTY = "#2b2925", OFF = "#7c2f25";
+const colour = (kind) => KINDS[kind].colour;
+const between = (low, value, high) => Math.max(low, Math.min(high, value));
+/** A mixture of the empty colour and another, for lanes that were busy for a part of the time shown. */
+const mix = (from, to, share) => `rgb(${[1, 3, 5].map((i) => { const a = parseInt(from.slice(i, i + 2), 16), b = parseInt(to.slice(i, i + 2), 16); return Math.round(a + (b - a) * share); }).join()})`;
+const shadesOf = (to) => Array.from({ length: 17 }, (_, i) => mix(EMPTY, to, i / 16));
+const YELLOW = shadesOf("#ffd035"), ORANGE = shadesOf("#ff8f5a"), RED = shadesOf(OFF);
+
+function shown(bits, kind) {
+  if (kind === "h") return `${+halfToFloat(bits & 0xffff).toPrecision(2)}, ${+halfToFloat(bits >>> 16).toPrecision(2)}`;
+  if (kind !== "f") return bits > 99999 ? (bits > 0xffff0000 ? String(bits | 0) : `${(bits / 1000).toFixed(0)}k`) : String(bits);
+  const value = asFloat(bits), size = Math.abs(value);
+  return size && (size < 0.001 || size >= 1e5) ? value.toExponential(0) : String(+value.toPrecision(3));
+}
+/** Paints a canvas in CSS pixels, sharp on every screen. */
+function pencil(canvas, width, height) {
+  const ratio = devicePixelRatio || 1;
+  canvas.width = Math.round(width * ratio); canvas.height = Math.round(height * ratio);
+  canvas.style.height = `${height}px`;
+  const pen = canvas.getContext("2d");
+  pen.scale(ratio, ratio);
+  pen.font = "12px sans-serif"; pen.textBaseline = "middle";
+  return pen;
+}
+
+/** `params`: {groups, slots, level, pattern, trips, place: [wgp, simd, slot], time}. It is kept, so that coming back finds everything as it was. */
+export function watch(name, form, program, params) {
+  const { code } = program, lanes = form.lanes, threads = form.local.reduce((a, b) => a * b, 1);
+  const patterns = PATTERNS[name]?.(), loops = code.some((one) => one.branch && one.target <= one.at);
+  const newSetup = () => setupOf(name, threads, params.groups, params.pattern);
+  let run, facts, traces, setup, time = 0, playing = false, last = 0, speed = 1, span = 400, mode = "state", half = 0, records = {}, moments = [];
+  let places = []; // for each of the 384 slots, its waves in the order of time
+  let vectors = []; // for each SIMD, its vector instructions in the order of time
+
+  /* The picture of the GPU: one drawing for each WGP. */
+  const slots = [], lights = [];
+  const paint = (node, fill) => { if (node.fill !== fill) node.setAttribute("fill", (node.fill = fill)); };
+  const wgps = Array.from({ length: CHIP.wgps }, (_, wgp) => {
+    const drawing = s("svg", { viewBox: "0 0 300 142", role: "group", "aria-label": `WGP ${wgp}` });
+    for (let simd = 0; simd < 4; ++simd) {
+      const x = 4 + simd * 75, mine = [], own = [];
+      for (let slot = 0; slot < 16; ++slot) {
+        const cell = s("rect", { x: x + (slot % 4) * 17, y: 20 + Math.floor(slot / 4) * 16, width: 15, height: 14, rx: 2.5, class: "slot", onclick: () => choose([wgp, simd, slot]) });
+        mine.push(cell);
+      }
+      for (let lane = 0; lane < 32; ++lane) own.push(s("rect", { x: x + (lane % 8) * 8.45, y: 92 + Math.floor(lane / 8) * 11.5, width: 7, height: 10, rx: 1 }));
+      slots.push(mine); lights.push(own);
+      drawing.append(s("rect", { x: x - 4, y: 1, width: 75, height: 140, rx: 6, class: "frame" }), s("text", { x: x + 33, y: 14, "text-anchor": "middle", text: `SIMD ${simd}` }), ...mine, ...own);
+    }
+    return h("div", { class: "wgp" }, h("h4", {}, `WGP ${wgp}`, h("small")), drawing);
+  });
+  const queue = h("canvas", { class: "queue", role: "img", "aria-label": t("Workgroups: waiting, on the GPU, done", "工作组：在排队、在 GPU 上、做完了") });
+  const counts = h("dl", { class: "tally" }), wires = h("dl", { class: "tally" });
+  const picture = name === "escape" ? h("canvas", { class: "result", width: 128, height: 128, role: "img", "aria-label": t("The picture the shader draws", "这个 shader 画的图") }) : null;
+
+  /* The whole run, to drag along. */
+  const overview = h("canvas", { class: "overview" }), here = h("i", { class: "head" });
+  const strip = h("div", { class: "strip", role: "slider", tabindex: 0, "aria-label": t("Time", "时间"), "aria-valuemin": 0 }, overview, here);
+  const clock = h("p", { class: "clock", role: "status" }), jumps = h("div", { class: "moments" }), story = h("p", { class: "story" });
+
+  /* One SIMD and one wave. */
+  const gantt = h("canvas", { class: "gantt", role: "img", "aria-label": t("What each wave slot of this SIMD does over time", "这个 SIMD 上每个波次位随时间在做什么") });
+  const simdName = h("h3"), route = h("ol", { class: "route", "aria-label": t("Where this wave belongs", "这个波次属于哪里") });
+  const nowText = h("p", { class: "now" });
+  const source = h("ol", { class: "source" }, form.glsl.trimEnd().split("\n").map((line, i) => h("li", {}, h("i", { text: i + 1 }), h("code", {}, coloured("glsl", line)))));
+  const list = h("ol", { class: "isa", "aria-label": t("Machine code", "机器码") }, code.map((one, i) =>
+    h("li", { class: `u-${one.unit}${one.matrix ? " matrix" : ""}` }, h("button", { type: "button", title: t("Go to the next time this wave runs it", "跳到这个波次下一次执行它的时候"), onclick: () => jumpTo(i) }, h("code", { text: one.text })))));
+  const table = h("div", { class: "scroll lanes" }), raster = h("canvas", { class: "raster", role: "img", "aria-label": t("Which lanes are on at each instruction of this wave", "这个波次的每条指令开着哪些通道") });
+  const laneNote = h("p", { class: "small light" }), halves = lanes === 64 ? choice(t("Lanes", "通道"), [[0, "0–31"], [1, "32–63"]], 0, (value) => { half = value; drawTable(); }) : "";
+  const totals = h("div", { class: "totals" }), where = h("div", { class: "where" }), verdict = h("p", { class: "verdict" });
+
+  const simdOf = () => params.place[0] * 4 + params.place[1];
+  const listAt = (wgp, simd, slot) => places[(wgp * 4 + simd) * 16 + slot];
+  const waveNow = () => { const mine = listAt(...params.place); return latest(mine, time, "start") ?? mine[0]; };
+  /** Picks a slot. One that never gets a wave is no use, so the nearest that does is taken. */
+  function choose(place) { params.place = place; if (!listAt(...place).length) params.place = [place[0], place[1], 0]; if (!listAt(...params.place).length) params.place = [0, 0, 0]; draw(); }
+  const goTo = (when) => { toggle(false); time = between(0, when, run.cycles); draw(); };
+  const jumpTo = (at) => { const wave = waveNow(), step = stepAt(wave, time); let next = wave.steps.indexOf(at, step + 1); if (next < 0) next = wave.steps.indexOf(at); if (next >= 0) goTo(wave.times[next]); };
+  const step = (way) => {
+    const wave = waveNow(), at = stepAt(wave, time), mine = listAt(...params.place), next = at + way;
+    if (time < wave.start) return goTo(wave.times[0]);
+    if (next < 0) { const before = mine[mine.indexOf(wave) - 1]; return goTo(before ? before.times.at(-1) : 0); }
+    if (next >= wave.steps.length) { const after = mine[mine.indexOf(wave) + 1]; return goTo(after ? after.times[0] : run.cycles); }
+    goTo(way < 0 && time > wave.times[at] ? wave.times[at] : wave.times[next]);
+  };
+
+  /* Drawing */
+  const drawGpu = () => {
+    const window_ = playing ? Math.max(1, (run.cycles / 1500) * speed * 2) : 1, begin = Math.floor(time);
+    for (let simd = 0; simd < CHIP.simds; ++simd) {
+      const [cw, cs, cslot] = params.place;
+      slots[simd].forEach((cell, slot) => {
+        const wave = latest(places[simd * 16 + slot], time, "start"), part = wave && time < wave.end ? during(wave, time) : undefined;
+        cell.classList.toggle("shut", slot >= run.perSimd);
+        cell.classList.toggle("picked", simd === cw * 4 + cs && slot === cslot);
+        let fill = slot >= run.perSimd ? "none" : EMPTY;
+        if (part && mode === "state") fill = colour(part.kind);
+        else if (part && mode === "group") fill = TONES[wave.group % TONES.length];
+        else if (part) { const now = Math.max(0, stepAt(wave, time)), on = ones(wave.low[now]) + (lanes === 64 ? ones(wave.high[now]) : 0); fill = on ? YELLOW[Math.max(2, Math.round((on / lanes) * 16))] : OFF; }
+        paint(cell, fill);
+      });
+      // How busy each lane was in the window that this picture stands for.
+      const on = new Float32Array(32), off = new Float32Array(32);
+      let matrix = false;
+      const mine = vectors[simd], end = begin + window_;
+      let i = mine.indexOf(latest(mine, begin, "from"));
+      for (i = Math.max(0, i); i < mine.length && mine[i].from < end; ++i) {
+        const one = mine[i], wave = run.waves[one.wave], all = code[one.at];
+        if (one.to <= begin) continue;
+        matrix ||= !!all.matrix;
+        for (let cycle = Math.max(begin, one.from); cycle < Math.min(end, one.to); ++cycle) {
+          const gone = cycle - one.from, bits = lanes === 64 && gone >= (one.to - one.from) / 2 ? wave.high[one.step] : wave.low[one.step];
+          for (let lane = 0; lane < 32; ++lane) {
+            if (all.matrix || ((bits >>> lane) & 1 && (!all.trans || lane >> 3 === gone % 4))) ++on[lane];
+            else if (!((bits >>> lane) & 1)) ++off[lane];
+          }
+        }
+      }
+      lights[simd].forEach((light, lane) => paint(light, on[lane] >= off[lane] ? (matrix ? ORANGE : YELLOW)[Math.round(Math.min(1, on[lane] / window_) * 16)] : RED[Math.round(Math.min(1, off[lane] / window_) * 16)]));
+    }
+    wgps.forEach((one, wgp) => {
+      let waves = 0;
+      for (let i = wgp * 64; i < wgp * 64 + 64; ++i) { const wave = latest(places[i], time, "start"); if (wave && time < wave.end) ++waves; }
+      const groups = new Set(); if (form.stats.lds) for (let i = wgp * 64; i < wgp * 64 + 64; ++i) { const wave = latest(places[i], time, "start"); if (wave && time < wave.end) groups.add(wave.group); }
+      one.querySelector("small").textContent = t(`${waves} wave${waves === 1 ? "" : "s"}`, `${waves} 个波次`) + (form.stats.lds ? t(`, ${((groups.size * form.stats.lds) / 1024).toFixed(0)} KiB shared`, `，共享内存 ${((groups.size * form.stats.lds) / 1024).toFixed(0)} KiB`) : "");
+      one.classList.toggle("picked", wgp === params.place[0]);
+    });
+  };
+  const line = (label, value) => h("div", {}, h("dt", { text: label }), h("dd", { text: value }));
+  let ranges = [];
+  const drawQueue = () => {
+    const width = queue.parentNode.clientWidth;
+    if (!width) return;
+    const across = Math.ceil(Math.sqrt(run.groups * (width > 260 ? 6 : 0.8))), size = Math.min(16, width / across), pen = pencil(queue, width, Math.ceil(run.groups / across) * size);
+    const mine = waveNow().group, state = [0, 0, 0];
+    ranges.forEach(([from, to], group) => {
+      const is = time < from ? 0 : time < to ? 1 : 2, x = (group % across) * size, y = Math.floor(group / across) * size;
+      ++state[is];
+      pen.fillStyle = is === 1 ? (mode === "group" ? TONES[group % TONES.length] : "#ffd035") : is ? "#6b665a" : "#3a362e";
+      pen.fillRect(x, y, size - 1.5, size - 1.5);
+      if (group === mine) { pen.strokeStyle = "#fff"; pen.lineWidth = 2; pen.strokeRect(x, y, size - 1.5, size - 1.5); }
+    });
+    counts.replaceChildren(line(t("waiting", "在排队"), state[0]), line(t("on the GPU", "在 GPU 上"), state[1]), line(t("done", "做完了"), state[2]));
+    const bucket = between(0, Math.floor((time / run.cycles) * BUCKETS), BUCKETS - 1);
+    wires.replaceChildren(
+      line(t("loads and stores on the way", "正在路上的读写"), number(facts.over.flights[bucket])),
+      line(t("round trip", "一个来回"), t(`${CHIP.wait[params.level]} cycles${params.level === "DRAM" ? " or more" : ""}`, `${CHIP.wait[params.level]} 个周期${params.level === "DRAM" ? "以上" : ""}`)),
+      params.level === "DRAM" ? line(t("DRAM now", "内存现在"), `${((facts.over.bytes[bucket] * CHIP.clock) / 1e9).toFixed(0)} / 86.5 GB/s`) : "");
+    if (picture) {
+      const ink = picture.getContext("2d"), image = ink.createImageData(128, 128), rounds = setup.buffers[0].words;
+      for (const wave of run.waves) {
+        if (wave.group >= 256) break;
+        const sent = wave.stored <= time, live = !sent && time >= wave.start, left = (wave.group & 15) * 8, top = (wave.group >> 4) * 8;
+        for (let l = 0; l < lanes; ++l) {
+          const me = wave.inGroup * lanes + l, at = ((top + (me >> 3)) * 128 + left + (me & 7)) * 4, n = rounds[at / 4];
+          const [r, g, b] = sent ? (n >= 32 ? [22, 21, 18] : [60 + n * 6, 70 + n * 4.5, 140 - n * 3]) : live ? [255, 208, 53] : [58, 54, 46];
+          image.data.set([r, g, b, 255], at);
+        }
+      }
+      ink.putImageData(image, 0, 0);
+    }
+  };
+  const drawOverview = () => { // only when the run or the width changes
+    const width = strip.clientWidth, height = 74;
+    if (!width) return;
+    const pen = pencil(overview, width, height), most = CHIP.simds * CHIP.slots;
+    pen.fillStyle = "#2b2925"; pen.fillRect(0, 0, width, height);
+    pen.fillStyle = "#ffd035";
+    for (let i = 0; i < BUCKETS; ++i) { const tall = (facts.over.working[i] / 768) * (height - 4); pen.fillRect((i / BUCKETS) * width, height - tall, width / BUCKETS + 0.6, tall); }
+    pen.strokeStyle = "#ffffff"; pen.lineWidth = 1.8; pen.beginPath();
+    for (let i = 0; i < BUCKETS; ++i) pen.lineTo(((i + 0.5) / BUCKETS) * width, height - 2 - (facts.over.waves[i] / most) * (height - 6));
+    pen.stroke();
+  };
+  const drawGantt = () => {
+    const width = gantt.clientWidth, row = 17, left = 34, height = run.perSimd * row + 44;
+    if (!width) return;
+    const pen = pencil(gantt, width, height), from = time - span * 0.35, scale = (width - left) / span, simd = simdOf(), x = (at) => left + (at - from) * scale;
+    pen.save(); pen.beginPath(); pen.rect(left, 0, width - left, height); pen.clip();
+    for (let slot = 0; slot < run.perSimd; ++slot) {
+      pen.fillStyle = EMPTY; pen.fillRect(Math.max(left, x(0)), slot * row, Math.min(width, x(run.cycles)) - Math.max(left, x(0)), row - 3);
+      for (const wave of places[simd * 16 + slot]) {
+        if (wave.start > from + span) break;
+        if (wave.end < from) continue;
+        for (const { from: a, to: b, kind } of wave.parts) if (b > from && a < from + span) { pen.fillStyle = colour(kind); pen.fillRect(x(a), slot * row, Math.max(0.7, (b - a) * scale), row - 3); }
+        pen.fillStyle = "#fff"; pen.fillRect(x(wave.start) - 1, slot * row, 2, row - 3);
+      }
+    }
+    // The vector unit: as tall as the number of lanes that are on.
+    const top = run.perSimd * row + 6;
+    pen.fillStyle = EMPTY; pen.fillRect(Math.max(left, x(0)), top, Math.min(width, x(run.cycles)) - Math.max(left, x(0)), 32);
+    for (const one of vectors[simd]) if (one.to > from && one.from < from + span) {
+      const wide = Math.max(0.7, (one.to - one.from) * scale), tall = (32 * one.on) / lanes;
+      pen.fillStyle = OFF; pen.fillRect(x(one.from), top, wide, 32 - tall);
+      pen.fillStyle = code[one.at].matrix ? "#ff8f5a" : "#ffd035"; pen.fillRect(x(one.from), top + 32 - tall, wide, tall);
+    }
+    pen.fillStyle = "#fff"; pen.fillRect(x(time) - 1, 0, 2, height);
+    pen.restore();
+    for (let slot = 0; slot < run.perSimd; ++slot) { const mine = slot === params.place[2]; pen.fillStyle = mine ? "#ffd035" : "#cfc8b4"; pen.fillText(`${mine ? "▸" : ""}${slot}`, mine ? 0 : 10, slot * row + 7); }
+    pen.fillStyle = "#cfc8b4"; pen.fillText(t("lanes", "通道"), 0, top + 16);
+  };
+
+  /** The registers of the chosen wave, from running its workgroup once more and writing everything down. */
+  const recordOf = (wave) => {
+    if (!traces.exact) return null;
+    const assembled = assemble(code);
+    return (records[wave.group] ??= runGroup(code, assembled, { lanes, threads, group: wave.group, setup: newSetup(), record: true }))[wave.inGroup].writes;
+  };
+  let cells = null, shownWave = -1, shownHalf = -1;
+  const drawTable = () => {
+    const wave = waveNow(), at = time < wave.start ? -1 : stepAt(wave, time), writes = recordOf(wave), offset = half * 32;
+    const used = writes ? [...new Set(writes.map((one) => one.register))].sort((a, b) => a - b) : [];
+    if (!cells || shownWave !== wave.id || shownHalf !== half) {
+      shownWave = wave.id; shownHalf = half;
+      const row = (label, title) => { const its = Array.from({ length: 32 }, () => h("td")); return [its, h("tr", { title }, h("th", { scope: "row", text: label }), its)]; };
+      const rows = [row(t("lane", "通道"), ""), row(t("thread", "线程"), t("gl_GlobalInvocationID.x", "gl_GlobalInvocationID.x")), row("EXEC", t("On or off", "开着还是关着")), ...used.map((register) => row(`v${register}`, ""))];
+      cells = rows.map(([its]) => its);
+      cells[0].forEach((cell, lane) => { cell.textContent = lane + offset; });
+      cells[1].forEach((cell, lane) => { const me = wave.inGroup * lanes + lane + offset; cell.textContent = me < threads ? wave.group * threads + me : "–"; });
+      table.replaceChildren(h("table", {}, rows.map(([, line_]) => line_)));
+    }
+    const now = Math.max(0, at), bits = half ? wave.high[now] : wave.low[now], begin = half ? wave.high[0] : wave.low[0], one = code[wave.steps[now]];
+    const live = at >= 0 && time < wave.end, works = live && one.unit in UNITS && ["valu", "vmem", "lds"].includes(one.unit) && time < wave.times[now] + 1.5;
+    cells[2].forEach((cell, lane) => {
+      const there = (begin >>> lane) & 1, on = (bits >>> lane) & 1;
+      cell.textContent = there ? (on ? "1" : "0") : "";
+      cell.className = !there ? "none" : on ? (works ? "work" : "on") : "off";
+    });
+    used.forEach((register, i) => {
+      const mine = writes.filter((write) => write.register === register && write.step <= at), write = mine.at(-1), old = mine.at(-2);
+      const late = write && write.step >= 0 && time < wave.back[write.step], fresh = write && write.step === at && at >= 0;
+      cells[3 + i].forEach((cell, lane) => {
+        const there = (begin >>> lane) & 1, was = (write?.step >= 0 ? (half ? wave.high : wave.low)[write.step] : begin), changed_ = (was >>> lane) & 1;
+        cell.textContent = !write || !there ? "" : late && changed_ ? "…" : shown((late ? old ?? write : write).values[lane + offset], (late && !changed_ && old ? old : write).kind);
+        cell.className = !there ? "none" : late && changed_ ? "late" : fresh && changed_ ? "fresh" : (bits >>> lane) & 1 ? "" : "off";
+      });
+    });
+    laneNote.textContent = writes ? t("Real values, from executing this machine code. A cell with … still waits for its result. Red lanes are switched off, striped ones have no thread.", "这些是真的数，由逐条执行这段机器码得到。“…”表示结果还没到。红色的通道被关掉了，斜纹的通道没有线程。") : t("No values for your own code: the page does not know what your buffers hold. It assumes that every if is entered.", "自己写的代码没有数值：页面不知道你的 buffer 里有什么。这里假设每个 if 都走进去。");
+  };
+  const drawRaster = () => {
+    const wave = waveNow(), width = raster.clientWidth, tall = lanes === 64 ? 2.5 : 5, height = lanes * tall;
+    if (!width) return;
+    const pen = pencil(raster, width, height), n = wave.steps.length, wide = width / n;
+    for (let i = 0; i < n; ++i) {
+      const one = code[wave.steps[i]], lit = one.matrix ? "#ff8f5a" : one.unit === "valu" ? "#ffd035" : one.unit === "vmem" ? "#7f9bff" : one.unit === "lds" ? "#3fc9ae" : "#57524a";
+      for (let lane = 0; lane < lanes; ++lane) {
+        const bits = (list_) => (list_ >>> (lane & 31)) & 1, there = bits(lane < 32 ? wave.low[0] : wave.high[0]), on = bits(lane < 32 ? wave.low[i] : wave.high[i]);
+        pen.fillStyle = !there ? "#1d1c19" : on || one.matrix ? lit : OFF;
+        pen.fillRect(i * wide, lane * tall, wide > 3 ? wide - 1 : wide + 0.3, tall > 3 ? tall - 1 : tall);
+      }
+    }
+    const at = stepAt(wave, time);
+    if (at >= 0) { pen.strokeStyle = "#fff"; pen.lineWidth = 2; pen.strokeRect(at * wide, 1, Math.max(3, wide - 1), height - 2); }
+  };
+  const drawWave = () => {
+    const [wgp, simd, slot] = params.place, wave = waveNow(), part = during(wave, time), at = stepAt(wave, time), one = code[wave.steps[Math.max(0, part ? wave.steps.indexOf(part.at, Math.max(0, at)) : at)]] ?? code[wave.steps[Math.max(0, at)]];
+    const first = wave.group * threads + wave.inGroup * lanes, end = Math.min(first + lanes, (wave.group + 1) * threads) - 1;
+    simdName.textContent = t(`WGP ${wgp}, SIMD ${simd}: up to ${run.perSimd} waves take turns`, `WGP ${wgp}，SIMD ${simd}：最多 ${run.perSimd} 个波次轮流用它`);
+    route.replaceChildren(...[[t("Dispatch", "Dispatch"), t(`${run.groups} workgroups`, `${run.groups} 个工作组`)], [t("Workgroup", "工作组"), wave.group], [t("Wave (warp, subgroup)", "波次（warp、subgroup）"), t(`${wave.inGroup} of ${run.perGroup}`, `${wave.inGroup}，共 ${run.perGroup} 个`)], [t("WGP (≈ SM)", "WGP（≈ SM）"), wgp], ["SIMD", simd], [t("Slot", "波次位"), slot], [t("Threads on its lanes", "通道上的线程"), `${first}–${end}`]].map(([label, value]) => h("li", {}, h("span", { text: label }), h("b", { text: value }))));
+    const on = at >= 0 ? ones(wave.low[at]) + (lanes === 64 ? ones(wave.high[at]) : 0) : 0, there = ones(wave.low[0]) + (lanes === 64 ? ones(wave.high[0]) : 0);
+    nowText.replaceChildren(h("b", { text: time < wave.start ? t("Not started yet. ", "还没开始。") : time >= wave.end ? t("This wave is done. ", "这个波次做完了。") : `${KINDS[part?.kind ?? "issue"].name()}${t(". ", "。")}` }),
+      time < wave.start ? t(`The dispatcher places it in cycle ${number(wave.start)}.`, `派发器在第 ${number(wave.start)} 个周期把它放上来。`) : time >= wave.end ? t("Its slot waits for the next one.", "它的位置在等下一个波次。") : `${explain(one)} ${t(`${on} of ${lanes} lanes are on`, `${lanes} 条通道开着 ${on} 条`)}${there < lanes ? t(`, ${lanes - there} have no thread`, `，${lanes - there} 条没有线程`) : ""}${t(".", "。")}`);
+    const line_ = list.children[one.at];
+    list.querySelector(".here")?.classList.remove("here");
+    if (time >= wave.start && time < wave.end) line_.classList.add("here");
+    if (line_.offsetTop < list.scrollTop + 30 || line_.offsetTop > list.scrollTop + list.clientHeight - 50) list.scrollTop = line_.offsetTop - list.clientHeight / 2;
+    const from = new Set((form.origins?.[one.at]?.from ?? []).map((n) => form.lines[n]));
+    [...source.children].forEach((row, i) => row.classList.toggle("here", from.has(i + 1) && time >= wave.start && time < wave.end));
+    const mark = source.querySelector(".here");
+    if (mark && (mark.offsetTop < source.scrollTop || mark.offsetTop > source.scrollTop + source.clientHeight - 24)) source.scrollTop = mark.offsetTop - source.clientHeight / 2;
+    drawTable(); drawRaster();
+  };
+  const draw = () => {
+    params.time = time;
+    const share = time / run.cycles;
+    here.style.left = `${share * 100}%`;
+    strip.setAttribute("aria-valuenow", Math.round(time)); strip.setAttribute("aria-valuetext", t(`cycle ${Math.round(time)}`, `第 ${Math.round(time)} 个周期`));
+    const bucket = between(0, Math.floor(share * BUCKETS), BUCKETS - 1);
+    clock.replaceChildren(h("b", { text: t(`Cycle ${number(time)}`, `第 ${number(time)} 个周期`) }), t(` of ${number(run.cycles)}`, `，共 ${number(run.cycles)} 个`), h("span", { text: t(`${number(facts.over.waves[bucket])} of 384 slots taken, ${number(facts.over.working[bucket])} of 768 lanes working`, `384 个波次位用了 ${number(facts.over.waves[bucket])} 个，768 条通道有 ${number(facts.over.working[bucket])} 条在算`) }));
+    const moment = moments.findLast(({ at }) => at <= time + 0.5);
+    [...jumps.querySelectorAll("button")].forEach((button, i) => button.setAttribute("aria-pressed", String(moments[i] === moment)));
+    story.textContent = moment?.text ?? "";
+    drawGpu(); drawQueue(); drawGantt(); drawWave();
+  };
+
+  /* Time */
+  const pace = () => (speed === 0 ? 12 : (run.cycles / 25) * speed); // cycles for each second
+  const tick = (stamp) => {
+    if (!playing || !strip.isConnected) { playing = false; return; }
+    time = Math.min(run.cycles, time + (Math.min(100, stamp - last) / 1000) * pace());
+    last = stamp;
+    if (time >= run.cycles) toggle(false);
+    draw();
+    if (playing) requestAnimationFrame(tick);
+  };
+  const playButton = h("button", { type: "button", class: "main", text: t("Play", "播放"), onclick: () => toggle() });
+  const toggle = (on = !playing) => {
+    if (on && time >= run.cycles) time = 0;
+    playing = on; playButton.textContent = on ? t("Pause", "暂停") : t("Play", "播放"); last = performance.now();
+    if (on) requestAnimationFrame(tick);
+  };
+  const drag = (node, move, press) => {
+    let start = null;
+    node.addEventListener("pointerdown", (event) => { node.setPointerCapture(event.pointerId); toggle(false); start = { x: event.clientX, time, moved: false }; press?.(event); });
+    node.addEventListener("pointermove", (event) => { if (!start) return; if (Math.abs(event.clientX - start.x) > 4) start.moved = true; if (start.moved || press) move(event, start); });
+    node.addEventListener("pointerup", (event) => { if (start && !start.moved) node.dispatchEvent(new CustomEvent("tap", { detail: event })); start = null; });
+    node.addEventListener("pointercancel", () => { start = null; });
+  };
+  const seek = (event) => { const box = strip.getBoundingClientRect(); goTo(((event.clientX - box.left) / box.width) * run.cycles); };
+  drag(strip, seek, seek);
+  strip.addEventListener("keydown", (event) => {
+    const way = { ArrowLeft: -1, ArrowRight: 1, PageUp: -100, PageDown: 100 }[event.key];
+    if (way) { event.preventDefault(); goTo(Math.floor(time) + way); }
+    if (event.key === "Home") goTo(0); if (event.key === "End") goTo(run.cycles);
+    if (event.key === " ") { event.preventDefault(); toggle(); }
+  });
+  drag(gantt, (event, start) => goTo(start.time - ((event.clientX - start.x) / (gantt.clientWidth - 34)) * span));
+  gantt.addEventListener("tap", ({ detail }) => { // a wave and a moment
+    const box = gantt.getBoundingClientRect(), slot = Math.floor((detail.clientY - box.top) / 17), when = time - span * 0.35 + ((detail.clientX - box.left - 34) / (box.width - 34)) * span;
+    if (slot < run.perSimd) { params.place = [params.place[0], params.place[1], slot]; if (!listAt(...params.place).length) params.place[2] = 0; }
+    goTo(detail.clientX - box.left > 34 ? when : time);
+  });
+  raster.addEventListener("click", (event) => { const wave = waveNow(), box = raster.getBoundingClientRect(); goTo(wave.times[between(0, Math.floor(((event.clientX - box.left) / box.width) * wave.steps.length), wave.steps.length - 1)]); });
+  const thread = h("input", { id: "thread", type: "number", min: 0, value: 0, inputmode: "numeric" });
+  const seekThread = () => { const wave = run.waves[Math.floor(+thread.value / threads) * run.perGroup + Math.floor((+thread.value % threads) / lanes)]; if (!wave) return; half = Math.floor((+thread.value % threads % lanes) / 32); halves && halves.show(half); params.place = [wave.wgp, wave.simd, wave.slot]; goTo(wave.start + 1); route.scrollIntoView({ block: "center" }); };
+
+  const findMoments = () => {
+    const starts = run.waves.map((wave) => wave.start), first = Math.min(...ranges.map(([, to]) => to)), lastStart = Math.max(...starts), room = run.perSimd * CHIP.simds;
+    const full = run.waves.filter((wave) => wave.start < first).length, back = Math.min(...run.flights.filter((one) => !one.store).map((one) => one.to));
+    const cut = run.vector.find((one) => one.on < Math.min(lanes, threads - run.waves[one.wave].inGroup * lanes) && !code[one.at].matrix), most = Math.max(...facts.over.waves);
+    const fullAt = Math.max(...run.waves.filter((wave) => wave.start < first).map((wave) => wave.start));
+    let tail = BUCKETS - 1; while (tail > 0 && facts.over.waves[tail] < most * 0.15) --tail;
+    const found = [
+      { at: 0, name: t("Start", "开始"), text: (run.placing > run.waves.length ? t("The dispatcher places one wave every 4 cycles. ", "派发器每 4 个周期放一个波次。") : t("The dispatcher places one wave in each cycle. ", "派发器每个周期放一个波次。")) + t("Workgroups go round the six WGPs, so that all of them get something to do.", "工作组轮流分给六个 WGP，让每个都有事做。") },
+      full >= room * 0.98 && run.waves.length > full ? { at: fullAt, name: t("All slots taken", "位置放满"), text: t(`${full} waves are on the GPU and no slot is free. The other workgroups have to wait in the queue.`, `GPU 上有 ${full} 个波次，没有空位了。其余的工作组只能排队。`) } : null,
+      Number.isFinite(back) ? { at: back, name: t("First data arrives", "第一份数据到了"), text: t("Until now nearly every wave was waiting. From here on, waves whose data has come can compute, and the SIMD picks among them.", "在这之前，几乎每个波次都在等。从现在起，数据到了的波次可以算，SIMD 在它们中间挑。") } : null,
+      cut ? { at: cut.from, wave: cut.wave, name: t("Lanes switch off", "有通道关掉了"), text: t("From here on, some lanes of a wave are off. The instruction takes as long as before, so their share of the work is lost.", "从这里开始，波次里有的通道关掉了。指令花的时间不变，这些通道的份额就浪费了。") } : null,
+      { at: first, name: t("First group done", "第一组做完"), text: run.waves.length > full ? t("A workgroup is complete. Its slots are free, and the next workgroup in the queue takes them.", "一个工作组全部做完，位置空出来，队列里的下一组马上补上。") : t("A workgroup is complete. The queue is already empty, so its slots stay empty.", "一个工作组全部做完。队列早就空了，所以位置就空着。") },
+      { at: lastStart, name: t("Queue empty", "队列空了"), text: t("The last workgroup has been placed. From now on every slot that becomes free stays empty.", "最后一个工作组也放上去了。从现在起，空出来的位置不会再有人补。") },
+      { at: Math.min(run.cycles, ((tail + 1) / BUCKETS) * run.cycles), name: t("The tail", "收尾"), text: t("Only a few waves are left. The dispatch is over when the slowest one is, and most of the GPU has nothing to do.", "只剩几个波次。最慢的那个做完，dispatch 才算结束，而大半个 GPU 已经没事做了。") },
+    ].filter(Boolean).filter(({ at }) => at < run.cycles);
+    moments = found.sort((a, b) => a.at - b.at);
+    jumps.replaceChildren(...moments.map((one) => h("button", { type: "button", text: one.name, onclick: () => { if (one.wave !== undefined) { const wave = run.waves[one.wave]; params.place = [wave.wgp, wave.simd, wave.slot]; } goTo(Math.ceil(one.at)); } })));
+  };
+  const summary = () => {
+    const { share, full, reasons } = facts, percent = (value) => `${(value * 100).toFixed(value && value < 0.095 ? 1 : 0)} %`;
+    totals.replaceChildren(...[[number(run.cycles), t(`cycles, ${(run.cycles / 2800).toFixed(2)} µs at 2.8 GHz`, `个周期，2.8 GHz 下 ${(run.cycles / 2800).toFixed(2)} µs`)], [percent(share.working), t("of all lane-cycles computed something", "的通道周期真的在算")], [percent(full.slots), t("of the wave slots were taken on average", "的波次位平均被占用")]]
+      .map(([value, words]) => h("div", {}, h("b", { text: value }), h("span", { text: words }))));
+    const pieces = [["working", t("working", "在算"), "#ffd035"], ["off", t("switched off by a branch or loop", "被分支或循环关掉"), "#b8483a"], ["absent", t("no thread on the lane", "通道上没有线程"), "#8f8a7c"], ["narrow", t("waiting behind the narrow special function unit", "排在窄的特殊函数单元后面"), "#c9a2ff"], ["idle", t("vector unit had nothing to issue", "向量单元没有指令可发"), "light-dark(#d9d4c6,#3a362e)"]].filter(([key]) => share[key] > 0.0005);
+    where.replaceChildren(h("h4", { text: t("Where the 768 lanes spent their time", "768 条通道的时间花在哪里") }), h("div", { class: "split", role: "img", "aria-label": pieces.map(([key, words]) => `${words} ${percent(share[key])}`).join(", ") }, pieces.map(([key, , tone]) => h("i", { style: `flex:${share[key]};background:${tone}` }))),
+      h("p", { class: "key" }, pieces.map(([key, words, tone]) => h("span", {}, h("i", { style: `background:${tone}` }), `${percent(share[key])} ${words}`))));
+    const units = [["valu", t("the vector units", "向量单元")], ["vmem", t("the load/store units", "取数单元")], ["lds", t("shared memory", "共享内存")], ["dram", t("the DRAM bandwidth", "内存带宽")], ["launch", t("the dispatcher", "派发器")]].sort((a, b) => full[b[0]] - full[a[0]]), [top, topName] = units[0];
+    const wait = Object.entries(reasons).filter(([kind]) => ["memory", "shared", "barrier", "result", "unit"].includes(kind)).sort((a, b) => b[1] - a[1])[0];
+    const advice = { valu: t("Only less arithmetic makes it faster, or keeping more lanes on.", "要更快只能少算，或者让更多通道开着。"), vmem: t("Fewer or wider loads and stores make it faster.", "要更快，就少发几条读写，或者每条搬得更宽。"), lds: t("Fewer accesses to shared memory make it faster.", "要更快，就少访问共享内存。"), launch: t("It starts one wave every 4 cycles, and these waves are done so soon that the slots never fill up. Fewer, longer waves make better use of the GPU.", "它每 4 个周期才放一个波次，而这些波次很快就做完，位置一直放不满。波次少一些、长一些，GPU 才用得满。"), dram: t("Only moving fewer bytes makes it faster. Adding waves does not.", "要更快只能少搬字节，加波次没有用。") }[top];
+    verdict.textContent = full[top] > 0.6 ? t(`The limit is ${topName}, busy ${percent(full[top])} of the time. ${advice}`, `瓶颈是${topName}，${percent(full[top])} 的时间在忙。${advice}`)
+      : full.slots < 0.45 && run.groups * run.perGroup < CHIP.simds * run.perSimd ? t("The GPU is not full: there are fewer waves than slots. Add workgroups.", "GPU 没有放满：波次比位置少。多加些工作组试试。")
+      : run.perSimd < Math.min(CHIP.slots, run.plan.perSimd) ? t(`No unit is full. Waves spend ${percent(wait[1])} of their time ${KINDS[wait[0]].name()}. Allow more waves on each SIMD and see whether they fill the gaps.`, `没有哪个单元是满的。波次有 ${percent(wait[1])} 的时间在“${KINDS[wait[0]].name()}”。让每个 SIMD 多放几个波次，看能不能填上空当。`)
+      : t(`No unit is full. Waves spend ${percent(wait[1])} of their time ${KINDS[wait[0]].name()}, and there are not enough of them to fill the gaps.`, `没有哪个单元是满的。波次有 ${percent(wait[1])} 的时间在“${KINDS[wait[0]].name()}”，数量又不够填上空当。`);
+  };
+
+  /** The same dispatch on the hardware, next to what the model says. */
+  const timed = TIMED[name]?.[lanes], reality = h("div", { class: "reality" });
+  const compare = () => {
+    const groups = 1024, { waves } = follow(code, { lanes, threads, groups, setup: setupOf(name, threads, groups, "mixed") });
+    const ours = play(code, waves, { lanes, threads, level: "DRAM", vgprs: form.stats.vgprs, lds: form.stats.lds }).cycles / 2.8, real = timed[groups], wide = Math.max(ours, real);
+    const bar = (label, value, tone) => h("div", { class: "bar" }, h("span", { text: label }), h("div", {}, h("i", { style: `width:${(value / wide) * 100}%;background:${tone}` })), h("b", { text: `${(value / 1000).toFixed(1)} µs` }));
+    reality.replaceChildren(h("h4", { text: t("1024 workgroups, all data in DRAM", "1024 个工作组，数据都在内存里") }), bar(t("Real 780M", "真的 780M"), real, "var(--hot)"), bar(t("This model", "这个模型"), ours, "var(--blue)"),
+      h("p", { text: name === "chase" ? t("Far off, and that is worth knowing: each random read brings a whole line of 128 bytes from memory to use 4 of them. The model counts only the 4.", "差得很远，原因值得知道：每次随机读取都要从内存搬来整整一行 128 字节，却只用其中 4 个。模型只算了这 4 个。")
+        : Math.abs(ours / real - 1) < 0.12 ? t("Close. The model leaves out the fixed cost of starting and ending a dispatch.", "很接近。模型没有算启动和结束一个 dispatch 的固定开销。") : t("The model is too fast here. It leaves out the fixed cost of a dispatch, and memory that has to switch between reading and writing.", "模型在这里偏快。它没有算 dispatch 的固定开销，也没有算内存在读写之间切换的代价。") }),
+      h("p", { class: "small", text: t("Median of about 170 runs at 2.8 GHz, Mesa 26.3.3, 2026-12-27.", "约 170 次运行的中位数，2.8 GHz，Mesa 26.3.3，2026-12-27。") }));
+  };
+  if (timed) reality.append(h("button", { type: "button", text: t("Compare the model with the real GPU", "拿模型和真机比一比"), onclick: compare }));
+
+  const renew = () => {
+    const share = run ? time / run.cycles : 0;
+    setup = newSetup(); records = {}; cells = null;
+    traces = follow(code, { lanes, threads, groups: params.groups, setup, trips: params.trips });
+    run = play(code, traces.waves, { lanes, threads, level: params.level, slots: params.slots, vgprs: form.stats.vgprs, lds: form.stats.lds });
+    if (!run) return false;
+    facts = measure(run, threads);
+    places = Array.from({ length: 384 }, () => []); vectors = Array.from({ length: 24 }, () => []);
+    for (const wave of [...run.waves].sort((a, b) => a.start - b.start)) places[(wave.wgp * 4 + wave.simd) * 16 + wave.slot].push(wave);
+    for (const one of run.vector) { const wave = run.waves[one.wave]; vectors[wave.wgp * 4 + wave.simd].push(one); }
+    ranges = Array.from({ length: run.groups }, (_, group) => { const mine = run.waves.slice(group * run.perGroup, (group + 1) * run.perGroup); return [Math.min(...mine.map((one) => one.start)), Math.max(...mine.map((one) => one.end))]; });
+    if (picture) for (const wave of run.waves) wave.stored = wave.times[wave.steps.findLastIndex((at) => code[at].store)];
+    if (!listAt(...params.place)?.length) params.place = [0, 0, 0];
+    time = params.time !== undefined ? Math.min(params.time, run.cycles) : share * run.cycles;
+    thread.max = run.groups * threads - 1;
+    findMoments(); summary();
+    return true;
+  };
+  const again = () => { toggle(false); const share = time / run.cycles; params.time = undefined; renew(); time = share * run.cycles; drawOverview(); draw(); };
+  let waiting = 0; // sliders ask for many runs, only the last one counts
+  const soon = () => { clearTimeout(waiting); waiting = setTimeout(again, 120); };
+
+  const legend = h("p", { class: "key" }), retell = () => legend.replaceChildren(...(mode === "state" ? ["valu", "lds", "vmem", "memory", "shared", "barrier", "result", "unit"].map((kind) => [colour(kind), KINDS[kind].name()]) : mode === "group" ? [["#ffd035", t("cells of one colour on one WGP belong to one workgroup (8 colours take turns)", "同一个 WGP 上同色的格子属于同一个工作组（8 种颜色轮流用）")]] : [["#ffd035", t("all lanes on", "通道全开")], [YELLOW[5], t("few lanes on", "只开着几条")], [OFF, t("none on", "一条都没开")]]).map(([tone, words]) => h("span", {}, h("i", { style: `background:${tone}` }), words)));
+  retell();
+  if (!renew()) return h("p", { class: "note", text: t("Not even one workgroup fits on a WGP, so it cannot run.", "一个 WGP 连一个工作组都放不下，所以跑不了。") });
+
+  const node = h("div", { class: "watch" },
+    h("div", { class: "controls" },
+      slider("run-size", t("Workgroups", "工作组"), { min: 1, max: 512, value: params.groups }, (n) => { params.groups = n; soon(); }),
+      slider("slots", t("Waves allowed on each SIMD", "每个 SIMD 最多放几个波次"), { min: 1, max: 16, value: params.slots }, (n) => { params.slots = Math.max(n, Math.ceil(run.perGroup / 4)); soon(); }),
+      choice(t("Data in", "数据在"), LEVELS.map((one) => [one, one === "DRAM" ? t("DRAM", "内存") : one]), params.level, (level) => { params.level = level; again(); }),
+      patterns ? choice(t("Values in x", "x 里的数"), patterns, params.pattern, (pattern) => { params.pattern = pattern; again(); }) : "",
+      loops && !traces.exact ? slider("trips", t("Loop rounds", "循环圈数"), { min: 1, max: 32, value: params.trips }, (n) => { params.trips = n; soon(); }) : ""),
+    h("div", { class: "dark stagegpu" },
+      h("div", { class: "timebar" }, h("div", { class: "transport" }, playButton, h("button", { type: "button", text: t("‹ Instruction", "‹ 上一条"), onclick: () => step(-1) }), h("button", { type: "button", text: t("Instruction ›", "下一条 ›"), onclick: () => step(1) }),
+        choice(t("Speed", "速度"), [[0, t("Step by step", "一步一步")], [0.3, t("Slow", "慢")], [1, t("Normal", "中")], [3, t("Fast", "快")]], 1, (value) => { speed = value; }), clock),
+        strip, h("p", { class: "key" }, h("span", {}, h("i", { style: "background:#ffd035" }), t("lanes working, out of 768", "在算的通道，满是 768")), h("span", {}, h("i", { style: "background:#fff;height:2px;vertical-align:middle" }), t("wave slots taken, out of 384", "占用的波次位，满是 384")), h("span", { text: t("Drag along it to move through time.", "左右拖动就能前后看。") }))),
+      jumps, story,
+      h("div", { class: "row between" }, h("h3", { text: t("The whole GPU", "整块 GPU") }), choice(t("Colour the slots by", "波次位的颜色表示"), [["state", t("what the wave does", "波次在做什么")], ["group", t("workgroup", "工作组")], ["lanes", t("lanes on", "开着几条通道")]], mode, (value) => { mode = value; retell(); draw(); })),
+      h("div", { class: "floor" },
+        h("section", {}, h("h4", { text: t("Workgroups", "工作组") }), h("div", {}, queue), counts, picture ? [h("h4", { text: t("The result", "结果") }), picture] : ""),
+        h("div", { class: "wgps" }, wgps),
+        h("section", { class: "far" }, h("h4", { text: t(`Data from ${params.level}`, `数据来自${params.level === "DRAM" ? "内存" : ` ${params.level}`}`) }), wires, h("p", { class: "small light", text: t("Above: 16 wave slots for each SIMD, click one to follow it. Below: its 32 lanes.", "上面是每个 SIMD 的 16 个波次位，点一个就跟着它看。下面是它的 32 条通道。") }))),
+      legend,
+      h("div", { class: "row between sub" }, simdName, choice(t("Cycles shown", "显示的周期数"), [[60, "60"], [400, "400"], [2000, "2000"]], span, (value) => { span = value; drawGantt(); })),
+      gantt, h("p", { class: "small light", text: t("One row for each slot, the white line is now. Drag it left or right, or click a wave.", "每一行是一个波次位，白线是现在。左右拖动，或者点一个波次。") }),
+      h("div", { class: "row between sub" }, h("h3", { text: t("One wave", "一个波次") }), h("label", { class: "find", for: "thread" }, h("span", { text: t("Find thread", "找线程") }), thread, h("button", { type: "button", text: t("Go", "去看"), onclick: seekThread }))),
+      route, nowText, h("div", { class: "columns" }, source, list),
+      h("div", { class: "row between sub" }, h("h3", { text: t(`Its ${lanes} lanes and their registers`, `它的 ${lanes} 条通道和寄存器`) }), halves), table, laneNote,
+      h("h4", { text: t("Every instruction of this wave, lane by lane", "这个波次的每条指令，每条通道") }), raster, h("p", { class: "small light", text: t("Left to right: instructions in the order they run. Top to bottom: lanes. Red: switched off. Click to go there.", "从左到右是执行的顺序，从上到下是通道。红色是关掉的。点一下就跳过去。") })),
+    totals, where, verdict, reality,
+    h("p", { class: "small", text: traces.exact
+      ? t("What is real: the machine code, the values in the lanes and which lanes are on, because the page executes the code. The waits and unit widths were measured on a 780M. What is a model: how the dispatcher and the schedulers choose (the dispatcher follows rules seen in thread traces), that all data comes from the level you picked, and that caches never miss in between. It is not a recording of the hardware.", "哪些是真的：机器码、通道里的数、哪些通道开着，因为页面真的执行了这段代码；等待和各单元的宽度是在 780M 上实测的。哪些是模型：派发器和调度器怎样挑选（派发器照着线程录像里看到的规律），所有数据都来自你选的那一级。它不是真机的录像。")
+      : t("This is a model, not a recording of the hardware. The machine code is real, the waits and unit widths were measured on a 780M. It assumes that every if is entered, that every loop runs as often as you say, and that all data comes from the level you picked.", "这是模型，不是真机的录像。机器码是真的，等待和各单元的宽度是在 780M 上实测的。它假设每个 if 都走进去，循环圈数由你设定，所有数据都来自你选的那一级。") }));
+  const level = node.querySelector(".far h4");
+  const redraw = draw; // the heading of the memory column follows the choice
+  const all = () => { level.textContent = t(`Data from ${params.level}`, `数据来自${params.level === "DRAM" ? "内存" : ` ${params.level}`}`); redraw(); };
+  new ResizeObserver(() => { if (strip.clientWidth) { drawOverview(); all(); } }).observe(strip);
+  if (!still() && params.auto) { params.auto = false; requestAnimationFrame(() => toggle(true)); }
+  return node;
+}

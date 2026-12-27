@@ -17,7 +17,7 @@ const frames = {}; // part id -> the rectangle to look at
 
 function part(id, kind, title, rect, ...children) {
   frames[id] = rect;
-  return s("g", { class: `part ${kind}`, id: `part-${id}`, "data-part": id, role: "button", tabindex: 0, "aria-label": title }, children);
+  return s("g", { class: `part ${kind}`, id: `part-${id}`, "data-part": id, role: "button", tabindex: -1, "aria-label": title }, children);
 }
 
 function simd(wgp, cu, n, x, y) {
@@ -98,27 +98,34 @@ function look(target) {
   requestAnimationFrame(frame);
 }
 
+const go = (id) => { location.hash = id === "chip" ? "chip" : `chip/${id}`; };
 function select(id) {
   show = id;
   const kind = kindOf(id), about = aboutKind(kind);
   document.querySelectorAll("#map .chosen").forEach((node) => node.classList.remove("chosen"));
   $(`part-${id}`)?.classList.add("chosen");
+  // The keyboard goes through what is directly inside, or next to a part that has nothing inside.
+  const depth = (node) => { let n = 0; for (let up = node; (up = up.parentNode.closest("[data-part]")); ) ++n; return n; };
+  const parts = [...document.querySelectorAll("#map [data-part]")], me = $(`part-${id}`), inner = parts.filter((node) => (me ? me.contains(node) && node !== me && depth(node) === depth(me) + 1 : depth(node) === 0));
+  const around = inner.length ? inner : parts.filter((node) => node.parentNode === me.parentNode);
+  parts.forEach((node) => node.setAttribute("tabindex", around.includes(node) || node === me ? 0 : -1));
   const inside = ["cu", "simd", "slots", "lanes", "L0"].includes(kind);
   $("map").dataset.zoom = kind === "simd" || kind === "slots" || kind === "lanes" ? "simd" : inside ? "cu" : ["wgp", "lds"].includes(kind) ? "wgp" : "chip";
   look(["chip", "front", "GL1", "L2", "dram", "cpu"].includes(kind) ? [0, 0, W, H] : frames[id]);
   const pane = $("map").parentNode; // on a phone the map is wider than the screen
   if (kind !== "chip") pane.scrollLeft = ["L2", "dram", "cpu", "GL1"].includes(kind) ? pane.scrollWidth : kind === "front" ? 0 : (pane.scrollWidth - pane.clientWidth) / 2;
   $("trail").replaceChildren(...trail(id).map(([to, text], i, all) =>
-    i < all.length - 1 ? h("button", { type: "button", text, onclick: () => select(to) }) : h("b", { text })));
+    i < all.length - 1 ? h("button", { type: "button", text, onclick: () => go(to) }) : h("b", { text })));
   $("about").replaceChildren(
     h("h2", { text: about.name }), h("p", { class: "like", text: about.like }),
     h("p", { text: about.text }),
     h("dl", {}, about.facts.map(([value, text]) => h("div", {}, h("dt", { text: value }), h("dd", { text })))),
-    h("p", { class: "tip", text: about.tip }),
+    h("p", { class: "tip" }, about.tip, about.go ? h("a", { href: `#${about.go[0]}`, text: about.go[1] }) : ""),
     quiz(kind));
 }
-/** Shows the first part of a kind, for example the first SIMD. */
-export const openPart = (kind) => select(kind === "chip" ? "chip" : document.querySelector(`#map [data-part^="${kind}"]`).dataset.part);
+/** The address of the first part of a kind, for example the first SIMD. */
+export const partOf = (kind) => (kind === "chip" ? "chip" : `chip/${document.querySelector(`#map [data-part^="${kind}"]`).dataset.part}`);
+export const showPart = (id) => { const wanted = id && $(`part-${id}`) ? id : "chip"; if (wanted !== show) select(wanted); };
 
 // The race: one read from each level leaves the same SIMD at the same moment.
 const paths = () => [
@@ -136,7 +143,8 @@ function run() {
   $("trail").scrollIntoView({ block: "start" });
   const RACE = paths(), id = ++race, rows = $("race"), start = performance.now(), slow = still() ? 0.001 : 9; // ms for one cycle
   const dots = RACE.map(([, , , colour]) => s("circle", { r: 9, fill: colour, class: "racer" }));
-  $("racers").replaceChildren(...RACE.map(([, , [a, b], colour]) => s("path", { d: `M${a}L${b}`, stroke: colour, class: "track" })), ...dots);
+  const tags = RACE.map(([, , [, b]], i) => s("text", { x: b[0] - (i ? 14 : -14), y: b[1] + (i === 1 ? 22 : -12), "font-size": 19, "text-anchor": i ? "end" : "start", class: "strong tag" }));
+  $("racers").replaceChildren(...RACE.map(([, , [a, b], colour]) => s("path", { d: `M${a}L${b}`, stroke: colour, class: "track" })), ...dots, ...tags);
   const bars = RACE.map(([name, , , colour]) => {
     const bar = h("i", { style: `background:${colour}` }), value = h("b", { text: "0" });
     return { bar, value, row: h("div", { class: "bar" }, h("span", { text: name }), h("div", {}, bar), value) };
@@ -151,6 +159,7 @@ function run() {
       dots[i].setAttribute("cy", a[1] + (b[1] - a[1]) * away);
       bars[i].bar.style.width = `${(Math.min(cycle, wait) / CHIP.wait.DRAM) * 100}%`;
       bars[i].value.textContent = `${Math.round(Math.min(cycle, wait))}${done === 1 ? t(" cycles, back", " 个周期，到了") : ""}`;
+      tags[i].textContent = done === 1 ? wait : "";
     });
     if (cycle < CHIP.wait.DRAM) requestAnimationFrame(frame);
   };
@@ -163,15 +172,15 @@ export function start() {
   const pick = (event) => {
     const chain = [];
     for (let node = event.target.closest("[data-part]"); node; node = node.parentNode.closest("[data-part]")) chain.unshift(node.dataset.part);
-    if (!chain.length) return select("chip");
+    if (!chain.length) return go("chip");
     // One step deeper than what is shown, so that a click on the whole chip opens a WGP and not a tiny lane.
     const known = trail(show).map(([id]) => id), depth = chain.findLastIndex((id) => known.includes(id));
-    select(chain[Math.min(depth + 1, chain.length - 1)]);
+    go(chain[Math.min(depth + 1, chain.length - 1)]);
   };
   map.addEventListener("click", pick);
   map.addEventListener("keydown", (event) => {
-    if (event.key === "Enter" || event.key === " ") { event.preventDefault(); select(event.target.dataset.part ?? "chip"); }
-    if (event.key === "Escape") select(trail(show).at(-2)?.[0] ?? "chip");
+    if (event.key === "Enter" || event.key === " ") { event.preventDefault(); const id = event.target.dataset.part ?? "chip"; go(id); requestAnimationFrame(() => $(`part-${id}`)?.focus()); }
+    if (event.key === "Escape") { const id = trail(show).at(-2)?.[0] ?? "chip"; go(id); requestAnimationFrame(() => ($(`part-${id}`) ?? map.querySelector("[tabindex='0']")).focus()); }
   });
   $("run-race").addEventListener("click", run);
 }

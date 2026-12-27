@@ -37,7 +37,9 @@ function roof() {
   const draw = () => {
     const band = CHIP.dram - cpu * 1e9, best = (n) => Math.min(CHIP.matrixPeak, n * band), knee = CHIP.matrixPeak / band, line = (b) => `M${x(1)} ${y(b)}L${x(CHIP.matrixPeak / b)} ${y(CHIP.matrixPeak)}L${x(1e4)} ${y(CHIP.matrixPeak)}`;
     picture.replaceChildren(
-      ...[1, 10, 100, 1000, 10000].map((n) => s("g", {}, s("path", { d: `M${x(n)} 20V310`, class: "grid" }), s("text", { x: x(n), y: 334, "text-anchor": "middle", "font-size": 15, text: n.toLocaleString("en-US") }))),
+      ...[0.1, 1, 10].map((n) => s("g", {}, s("path", { d: `M70 ${y(n * 1e12)}H870`, class: "grid" }), s("text", { x: 60, y: y(n * 1e12) + 5, "text-anchor": "end", "font-size": 15, text: n }))),
+      s("text", { x: 8, y: 14, "font-size": 15, text: t("Trillion operations per second, a multiply-add counts as 2. Both axes: each step is × 10", "每秒多少万亿次运算，一次乘加算 2 次。两个轴都是每格 × 10") }),
+      ...[1, 10, 100, 1000, 10000].map((n) => s("g", {}, s("path", { d: `M${x(n)} 30V310`, class: "grid" }), s("text", { x: x(n), y: 334, "text-anchor": "middle", "font-size": 15, text: n.toLocaleString("en-US") }))),
       s("text", { x: 470, y: 355, "text-anchor": "middle", "font-size": 15, text: t("Operations for each byte moved from or to DRAM", "每从内存读写 1 字节，做多少次运算") }),
       cpu ? s("path", { d: line(CHIP.dram), class: "ghost" }) : "", s("path", { d: line(band), class: "roof" }),
       s("text", { x: 862, y: y(CHIP.matrixPeak) - 10, "text-anchor": "end", "font-size": 16, class: "strong", text: t("Matrix multiply limit 16.1 T/s", "矩阵乘上限 16.1 T/s") }),

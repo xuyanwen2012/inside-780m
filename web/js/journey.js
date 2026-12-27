@@ -5,27 +5,37 @@ import { RECORDED } from "../data/recorded.js";
 import { COUNTED } from "../data/counted.js";
 import { lang, t } from "./lang.js";
 import { PARAMS, START_GLSL, lesson as lessonOf } from "./lessons.js";
-import { UNITS, parse, path } from "./isa.js";
+import { UNITS, parse } from "./isa.js";
+import { follow } from "./gpu.js";
+import { setupOf } from "./inputs.js";
 import { CHIP, fit, floors } from "./model.js";
 import { quiz } from "./quiz.js";
 import { compare } from "./compare.js";
-import { scene } from "./scene.js";
+import { watch } from "./watch.js";
 import { service, ask } from "./api.js";
 
 export const steps = () => [["write", t("Write", "写")], ["compile", t("Compile", "编译")], ["dispatch", t("Dispatch", "派发")], ["execute", t("Execute", "执行")], ["count", t("Count", "数一数")]];
 const saved = (() => { try { return JSON.parse(localStorage.getItem("inside-780m")) ?? {}; } catch { return {}; } })();
-const state = { name: "axpy", lanes: 32, groups: 1024, own: null, draft: saved.draft ?? START_GLSL, last: null, params: null, ran: null };
+const state = { name: "axpy", lanes: 32, groups: 1024, own: null, draft: saved.draft ?? START_GLSL, params: null, ran: null };
 let form, program;
 
 function load() {
   const forms = state.name === "own" ? state.own : EXAMPLES[state.name];
+  state.missing = !forms; // nobody has compiled it yet
   form = forms?.[state.lanes] ?? forms?.["32"] ?? EXAMPLES.axpy["32"];
   state.lanes = form.lanes;
   program = parse(form.isa);
-  state.params = { waves: 4, level: "L2", trips: state.name === "poly" ? 16 : 4, ...PARAMS[state.name] };
-  state.last = state.ran = null;
+  state.params = { groups: 256, slots: 16, level: "L2", trips: state.name === "poly" ? 16 : 4, place: [0, 0, 0], time: 0, ...PARAMS[state.name] };
+  state.steps = state.ran = null;
 }
-const pick = (name) => { state.name = name; load(); render(); };
+/** What stands after the slash in the address: the example, and its wave size if that is 64. */
+const address = (to) => `${to}/${state.name}${state.lanes === 64 ? "-64" : ""}`;
+export function openAddress(place) {
+  const [name, lanes = "32"] = (place ?? "").split("-");
+  if (!(name in PARAMS || name === "own") || (form && name === state.name && +lanes === state.lanes)) return;
+  state.name = name; state.lanes = +lanes === 64 ? 64 : 32; load();
+}
+const pick = (name) => { state.name = name; load(); location.hash = address(step); };
 export const openExample = (name) => { state.name = name; load(); };
 const lesson = () => (state.name === "own" ? undefined : lessonOf(state.name));
 const section = (title, ...rest) => h("section", {}, h("h3", { text: title }), ...rest);
@@ -55,7 +65,7 @@ function write() {
     h("div", {}, h("span", { text: t(`Wave ${wave}`, `波次 ${wave}`) }), h("div", {}, Array.from({ length: Math.min(state.lanes, shown - wave * state.lanes) }, () => h("i"))))));
   return h("div", { class: "two" },
     h("div", {}, editor, own ? h("div", { class: "row" }, service ? go : "", h("button", { type: "button", text: t("Back to the first example", "换回开头的例子"), onclick: () => { state.draft = START_GLSL; render(); } })) : "", error,
-      own && !service ? h("p", { class: "note", text: t("Compiling your own code needs the local service: run server/serve.py of the project and open the address it prints. Without it, the 7 examples above are already compiled.", "编译自己的代码需要在电脑上打开本地服务：运行项目里的 server/serve.py，再打开它给出的地址。没有服务时，可以用上面 7 个已经编译好的例子。") }) : "",
+      own && !service ? h("p", { class: "note", text: t("Compiling your own code needs the local service: run server/serve.py of the project and open the address it prints. Without it, the 9 examples above are already compiled.", "编译自己的代码需要在电脑上打开本地服务：运行项目里的 server/serve.py，再打开它给出的地址。没有服务时，可以用上面 9 个已经编译好的例子。") }) : "",
       own ? h("p", { class: "small", text: t("Storage buffers and push constants work, images do not.", "支持 storage buffer 和 push constant，不支持图像。") }) : h("button", { type: "button", text: t("Edit a copy", "拿它来改"), onclick: () => { state.draft = form.glsl; pick("own"); } })),
     h("div", {}, lesson() ? section(t("What to look for", "看什么"), h("p", { text: (state.lanes === 64 && lesson().see64) || lesson().see })) : "",
       section(t(`You write 1 thread, the hardware runs ${state.lanes} at a time`, `你写的是 1 个线程，硬件一次跑 ${state.lanes} 个`),
@@ -86,12 +96,14 @@ function dispatch() {
   const threads = form.local.reduce((a, b) => a * b, 1);
   const from = () => ({ vgprs: form.stats.vgprs, lds: form.stats.lds, local: threads, lanes: state.lanes, groups: state.groups });
   let now = from(), round = 0, timer = 0;
-  const cells = [], picture = s("svg", { viewBox: "0 0 960 320", class: "scene", role: "img", "aria-label": t("Which workgroups are on each WGP", "每个 WGP 上放了哪些工作组") });
+  const cells = [], picture = s("svg", { viewBox: "0 0 960 340", class: "scene", role: "img", "aria-label": t("Which workgroups are on each WGP", "每个 WGP 上放了哪些工作组") });
   for (let wgp = 0; wgp < 6; ++wgp) {
-    const x = 10 + (wgp % 3) * 318, y = wgp < 3 ? 8 : 166;
-    picture.append(s("rect", { x, y, width: 306, height: 148, rx: 8, class: "cell" }), s("text", { x: x + 12, y: y + 24, "font-size": 17, class: "strong", text: `WGP ${wgp}` }));
+    const x = 10 + (wgp % 3) * 318, y = wgp < 3 ? 8 : 174;
+    picture.append(s("rect", { x, y, width: 306, height: 156, rx: 8, class: "cell" }), s("text", { x: x + 12, y: y + 20, "font-size": 16, class: "strong", text: `WGP ${wgp}` }),
+      ...[0, 1].map((cu) => s("g", {}, s("rect", { x: x + 6 + cu * 148, y: y + 28, width: 146, height: 122, rx: 6, class: "box" }), s("text", { x: x + 79 + cu * 148, y: y + 20, "text-anchor": "middle", "font-size": 13, text: cu ? "CU 1" : "" }))));
     cells.push(Array.from({ length: 4 }, (_, simd) => Array.from({ length: 16 }, (_, slot) => {
-      const cell = s("rect", { x: x + 12 + simd * 73 + (slot % 4) * 16, y: y + 38 + Math.floor(slot / 4) * 25, width: 14, height: 21, rx: 2, class: "lane" });
+      const cell = s("rect", { x: x + 12 + simd * 71 + (simd >> 1) * 6 + (slot % 4) * 16, y: y + 48 + Math.floor(slot / 4) * 25, width: 14, height: 21, rx: 2, class: "lane" });
+      if (!slot) picture.append(s("text", { x: x + 43 + simd * 71 + (simd >> 1) * 6, y: y + 43, "text-anchor": "middle", "font-size": 12, text: `SIMD ${simd}` }));
       picture.append(cell);
       return cell;
     })));
@@ -104,16 +116,18 @@ function dispatch() {
     const here = !plan.atOnce ? 0 : round === plan.rounds - 1 ? plan.last : plan.atOnce;
     cells.forEach((simds, wgp) => {
       simds.forEach((slots) => slots.forEach((cell, slot) => { cell.style.fill = ""; cell.classList.toggle("shut", slot >= plan.perSimd); }));
-      const groups = Math.floor(here / 6) + (wgp < here % 6 ? 1 : 0);
-      for (let wave = 0; wave < groups * plan.wavesPerGroup; ++wave) {
-        const cell = simds[wave % 4][Math.floor(wave / 4)];
-        if (cell) cell.style.fill = tones[Math.floor(wave / plan.wavesPerGroup) % tones.length];
+      for (let cu = 0; cu < 2; ++cu) { // round the WGPs, first to one CU of each, then to the other
+        const home = cu * 6 + wgp, groups = Math.floor(here / 12) + (home < here % 12 ? 1 : 0);
+        for (let wave = 0; wave < groups * plan.wavesPerGroup; ++wave) {
+          const cell = simds[cu * 2 + (wave % 2)][Math.floor(wave / 2)];
+          if (cell) cell.style.fill = tones[(Math.floor(wave / plan.wavesPerGroup) * 2 + cu) % tones.length];
+        }
       }
     });
     if (!plan.atOnce) {
-      head.textContent = t("Not even one workgroup fits: it wants more registers or shared memory than a WGP has.", "一个工作组都放不下：它要的寄存器或共享内存比一个 WGP 还多。"); totals.replaceChildren(); why.textContent = ""; return;
+      head.textContent = t("Not even one workgroup fits: it wants more registers or shared memory than a CU has.", "一个工作组都放不下：它要的寄存器或共享内存比一个 CU 还多。"); totals.replaceChildren(); why.textContent = ""; return;
     }
-    head.replaceChildren(h("b", { text: t(`Round ${round + 1} of ${plan.rounds}: `, `第 ${round + 1} 轮，共 ${plan.rounds} 轮：`) }), t(`${here} workgroups, with room for ${plan.atOnce}. Neighbouring cells of one colour belong to the same workgroup.`, `这一轮有 ${here} 个工作组，最多放 ${plan.atOnce} 个。挨着的同色格子属于同一个工作组。`));
+    head.replaceChildren(h("b", { text: t(`Round ${round + 1} of ${plan.rounds}: `, `第 ${round + 1} 轮，共 ${plan.rounds} 轮：`) }), t(`${here} workgroups, with room for ${plan.atOnce}. A box is a CU. Cells of one colour in a box belong to one workgroup.`, `这一轮有 ${here} 个工作组，最多放 ${plan.atOnce} 个。一个框是一个 CU，框里同色的格子属于同一个工作组。`));
     totals.replaceChildren(...[[plan.perSimd, t("waves fit on a SIMD", "个波次，每个 SIMD 放得下")], [plan.perWgp, t("workgroups fit on a WGP", "个工作组，每个 WGP 放得下")], [`${(plan.empty * 100).toFixed(0)} %`, t("of the room stays empty on average", "的位置，全程平均空着")]]
       .map(([value, text]) => h("div", {}, h("b", { text: value }), h("span", { text }))));
     why.textContent = { registers: t("Registers run out first. With fewer variables alive at the same time, more waves fit.", "先用完的是寄存器。减少同时存活的变量，就能多放波次。"), shared: t("Shared memory runs out first.", "先用完的是共享内存。"), slots: t("Wave slots run out first, which is the best case.", "先用完的是波次位，这是最好的情况。"), groups: t("This hits the limit of 32 groups per WGP. Make the workgroups larger.", "碰到了每个 WGP 32 组的上限。把工作组做大一点。") }[plan.limit];
@@ -135,7 +149,7 @@ function dispatch() {
   const llama = h("p", { class: "note", hidden: true });
   const fact = (show) => {
     llama.hidden = !show;
-    llama.textContent = t("Checked on the hardware: in a capture of this linear layer, each of the first five rounds starts 12 groups and the sixth starts 4, 1496 µs in total. Lower the registers from 208 to 160 and see what happens to the rounds.", "真机核对过：这个线性层抓到的录像里，前五轮各启动 12 组，第六轮启动 4 组，一共 1496 µs。把寄存器从 208 降到 160，看看轮数怎样变。");
+    llama.textContent = t("Checked on the hardware: in a capture of this linear layer, each of the first five rounds starts 12 groups and the sixth starts 4, 1496 µs in total. Try to get more groups on at once: fewer registers alone do not help, and less shared memory alone does not either.", "真机核对过：这个线性层抓到的录像里，前五轮各启动 12 组，第六轮启动 4 组，一共 1496 µs。试着让更多的组同时上去：只减寄存器没有用，只减共享内存也没有用。");
   };
   draw();
   return h("div", {},
@@ -145,11 +159,11 @@ function dispatch() {
     h("div", { class: "controls" }, Object.values(sliders)),
     h("div", { class: "dark" }, h("div", { class: "scroll" }, picture), head), llama, totals, why,
     quiz("dispatch"),
-    h("p", { class: "small", text: t("The picture assumes that a round ends completely before the next begins. The real dispatcher refills group by group, which looks like rounds when all groups take about the same time.", "图上假设一轮全部结束才放下一轮。真实的派发器是一组结束就补一组，各组时间差不多时，看起来就是一轮一轮的。") }));
+    h("p", { class: "small", text: t("The picture assumes that a round ends completely before the next begins. A workgroup stays on one CU, which is what thread traces of our driver show. The real dispatcher refills group by group, which looks like rounds when all groups take about the same time.", "图上假设一轮全部结束才放下一轮。一个工作组只待在一个 CU 上，这是从我们驱动的线程录像里看到的。真实的派发器是一组结束就补一组，各组时间差不多时，看起来就是一轮一轮的。") }));
 }
 
 /* Execute */
-const execute = () => h("div", {}, scene(form, program, state.params, (run) => { state.last = run; }), quiz("execute"));
+const execute = () => h("div", {}, watch(state.name, form, program, state.params), quiz("execute"));
 
 /* Count */
 const bar = (name, share, tone, note) => h("div", { class: "bar" }, h("span", { text: name }), h("div", {}, h("i", { style: `width:${Math.min(100, share * 100)}%;background:${tone}` })), h("b", { text: note ?? `${(share * 100).toFixed(0)} %` }));
@@ -205,7 +219,7 @@ function live() {
     tally.disabled = true;
     try {
       const wanted = +groups.querySelector("input").value, got = await ask("counters", { glsl: form.glsl, lanes: state.lanes, groups: wanted });
-      const waves = wanted * wavesPerGroup(), known = Object.fromEntries(expected().map(([, each, name]) => [name, each * waves]));
+      const known = Object.fromEntries(expected(wanted).map(([, ours, name]) => [name, ours]));
       out.replaceChildren(h("p", { text: t("The large number is what the hardware counted, the small one what the machine code predicts.", "左边是硬件数的，右边是由机器码推算的。") }),
         h("dl", { class: "counts" }, Object.entries(got.counters).map(([name, value]) => h("div", {}, h("dt", { text: name }), h("dd", {}, number(value), known[name] === undefined ? "" : h("small", { text: t(`  predicted ${number(known[name])}`, `  推算 ${number(known[name])}`) }))))),
         h("p", { class: "small", text: t("The clock is fixed at 938 MHz, so do not use these times as usual times. 0 bytes written does not mean that nothing was written: small amounts stay in L2 for a while. VALU Busy underrates matrix multiplies.", "时钟固定在 938 MHz，时间不能当成平时的时间。写内存显示 0 不等于没有写：少量数据会先留在 L2。VALU Busy 会低估矩阵乘。") }));
@@ -215,30 +229,33 @@ function live() {
   return h("div", {}, groups, h("div", { class: "row" }, go, service.counters ? tally : ""), out);
 }
 
-/** What one wave should add to each counter. */
-function expected() {
-  const order = path(program.code, state.params.trips).map((at) => program.code[at]);
-  const sum = (test) => order.filter(test).length;
-  return [[t("Waves", "波次"), 1, "Waves"], [t("Vector instructions", "向量指令"), sum((one) => one.unit === "valu"), "VALU Instructions"], [t("Scalar instructions", "标量指令"), sum((one) => one.unit === "salu"), "SALU Instructions"], [t("Shared memory instructions", "共享内存指令"), sum((one) => one.unit === "lds"), "LDS Instructions"], [t("Load instructions", "读内存的指令"), sum((one) => one.unit === "vmem" && one.load), "VMEM Load Instructions"], [t("Store instructions", "写内存的指令"), sum((one) => one.unit === "vmem" && one.store), "VMEM Store Instructions"]];
+/** What this many workgroups should add to each counter: [its name here, the number, its name in the capture]. */
+function expected(groups) {
+  // Only in escape do groups differ. Of the others one group is enough.
+  const some = state.name === "escape" ? groups : 1, threads = form.local.reduce((a, b) => a * b, 1);
+  const { waves } = follow(program.code, { lanes: state.lanes, threads, groups: some, setup: setupOf(state.name, threads, some, "mixed"), trips: state.params.trips });
+  const times = new Float64Array(program.code.length);
+  for (const { steps } of waves) for (const at of steps) times[at] += groups / some;
+  const sum = (test) => program.code.reduce((all, one, at) => all + (test(one) ? times[at] : 0), 0);
+  return [[t("Waves", "波次"), waves.length * (groups / some), "Waves"], [t("Vector instructions", "向量指令"), sum((one) => one.unit === "valu"), "VALU Instructions"], [t("Scalar instructions", "标量指令"), sum((one) => one.unit === "salu"), "SALU Instructions"], [t("Shared memory instructions", "共享内存指令"), sum((one) => one.unit === "lds"), "LDS Instructions"], [t("Load instructions", "读内存的指令"), sum((one) => one.unit === "vmem" && one.load), "VMEM Load Instructions"], [t("Store instructions", "写内存的指令"), sum((one) => one.unit === "vmem" && one.store), "VMEM Store Instructions"]];
 }
 
 /** The counters of a real dispatch next to what the machine code says. */
 function checked() {
   const counted = state.lanes === 32 && COUNTED[state.name];
   if (!counted) return "";
-  const waves = 1024 * wavesPerGroup();
-  const rows = expected().map(([name, each, counter]) => ({ name, hardware: counted[counter], ours: each * waves }));
+  const rows = expected(1024).map(([name, ours, counter]) => ({ name, hardware: counted[counter], ours }));
   return section(t("Counted once on the hardware", "真机数过一次"), h("p", { text: t("1024 workgroups, captured on a 780M on 2026-12-27.", "1024 个工作组，2026-12-27 在 780M 上抓取。") }),
     h("dl", { class: "counts" }, rows.map(({ name, hardware, ours }) => h("div", {}, h("dt", { text: name }), h("dd", {}, number(hardware), h("small", { text: hardware === ours ? t("  as predicted", "  和推算一样") : t(`  predicted ${number(ours)}`, `  推算 ${number(ours)}`) }))))));
 }
 
 function count() {
-  const rows = expected(), waves = state.groups * wavesPerGroup(), loops = program.code.some((one) => one.branch && one.target <= one.at);
+  const rows = expected(state.groups), waves = state.groups * wavesPerGroup(), loops = program.code.some((one) => one.branch && one.target <= one.at);
   return h("div", { class: "two" },
     h("div", {}, section(t(`Your shader: what ${state.groups} workgroups should add up to`, `你的 shader：${state.groups} 个工作组应该数出多少`),
       h("p", { text: t("Counters are no mystery: whenever a wave executes an instruction, its counter goes up by 1. So most of them can be predicted and then compared with the hardware. Where they differ, there is something to find out.", "counter 不神秘：每个波次执行一条指令，对应的计数器就加 1。所以大部分数可以先自己算出来，再和硬件对。对不上的地方，就是值得查的地方。") }),
-      h("dl", { class: "counts" }, rows.map(([name, each], i) => h("div", {}, h("dt", { text: name }), h("dd", {}, number(each * waves), i ? h("small", { text: ` = ${waves} × ${each}` }) : "")))),
-      h("p", { class: "small", text: (loops ? t(`Predicted from the machine code, with ${wavesPerGroup()} waves per group and ${state.params.trips} rounds of the loop.`, `由机器码推算。每组 ${wavesPerGroup()} 个波次，循环按 ${state.params.trips} 圈算。`) : t(`Predicted from the machine code, with ${wavesPerGroup()} waves per group.`, `由机器码推算。每组 ${wavesPerGroup()} 个波次。`)) })),
+      h("dl", { class: "counts" }, rows.map(([name, all], i) => h("div", {}, h("dt", { text: name }), h("dd", {}, number(all), i && all % waves === 0 ? h("small", { text: ` = ${waves} × ${all / waves}` }) : "")))),
+      h("p", { class: "small", text: (loops && state.name === "own" ? t(`Predicted from the machine code, with ${wavesPerGroup()} waves per group and ${state.params.trips} rounds of the loop.`, `由机器码推算。每组 ${wavesPerGroup()} 个波次，循环按 ${state.params.trips} 圈算。`) : t(`Predicted from the machine code, with ${wavesPerGroup()} waves per group.`, `由机器码推算。每组 ${wavesPerGroup()} 个波次。`)) })),
       checked(), section(t("Run it on the hardware", "在真机上跑一次"), live()),
       quiz("count")),
     recorded());
@@ -250,12 +267,13 @@ export function render(next = step) {
   const STEPS = steps();
   step = next;
   if (!form) load();
+  history.replaceState(null, "", `#${address(step)}`);
   const names = [...Object.keys(PARAMS).map((name) => [name, name]), ["own", t("Your own", "自己写")]];
   $("shader").replaceChildren(choice(t("Example", "例子"), names, state.name, pick),
-    choice(t("Wave size", "波次宽度"), EXAMPLES[state.name]?.["64"] || state.own?.["64"] ? [[32, "32"], [64, "64"]] : [[32, "32"]], state.lanes, (lanes) => { state.lanes = lanes; load(); render(); }));
+    choice(t("Wave size", "波次宽度"), EXAMPLES[state.name]?.["64"] || state.own?.["64"] ? [[32, "32"], [64, "64"]] : [[32, "32"]], state.lanes, (lanes) => { state.lanes = lanes; load(); location.hash = address(step); }));
   $("step-title").textContent = state.name === "own" ? t("Write your own shader", "自己写一个 shader") : lesson().title;
-  $("steps").replaceChildren(...STEPS.map(([id, text]) => h("a", { href: `#${id}`, text, "aria-current": id === step ? "step" : undefined })));
-  $("step").replaceChildren(VIEWS[step]());
+  $("steps").replaceChildren(...STEPS.map(([id, text]) => h("a", { href: `#${address(id)}`, text, "aria-current": id === step ? "step" : undefined })));
+  $("step").replaceChildren(state.missing && step !== "write" ? h("div", { class: "note" }, h("p", { text: service ? t("Your shader is not compiled yet. Press Compile in the Write step.", "你的 shader 还没有编译。请到“写”那一步按“编译”。") : t("Your shader is not compiled, so there is nothing to show here. Compiling needs the local service, see the Write step. The examples work without it.", "你的 shader 还没有编译，所以这里没有东西可看。编译要用本地服务，见“写”那一步。例子不需要它。") })) : VIEWS[step]());
   const at = STEPS.findIndex(([id]) => id === step), after = STEPS[at + 1];
-  $("onward").replaceChildren(at ? h("a", { href: `#${STEPS[at - 1][0]}`, text: t(`Back: ${STEPS[at - 1][1]}`, `上一步：${STEPS[at - 1][1]}`) }) : h("span"), after ? h("a", { class: "main", href: `#${after[0]}`, text: t(`Next: ${after[1]}`, `下一步：${after[1]}`) }) : h("a", { class: "main", href: "#labs", text: t("On to the experiments", "去做实验") }));
+  $("onward").replaceChildren(at ? h("a", { href: `#${address(STEPS[at - 1][0])}`, text: t(`Back: ${STEPS[at - 1][1]}`, `上一步：${STEPS[at - 1][1]}`) }) : h("span"), after ? h("a", { class: "main", href: `#${address(after[0])}`, text: t(`Next: ${after[1]}`, `下一步：${after[1]}`) }) : h("a", { class: "main", href: "#labs", text: t("On to the experiments", "去做实验") }));
 }

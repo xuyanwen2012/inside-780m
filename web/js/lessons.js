@@ -4,13 +4,15 @@ import { WORDS as EN } from "./lessons.en.js";
 import { WORDS as ZH } from "./lessons.zh.js";
 
 export const PARAMS = {
-  axpy: { level: "DRAM", waves: 4 },
-  poly: { level: "L2", waves: 8 },
-  chase: { level: "L2", waves: 1 },
-  together: { level: "L2", waves: 1 },
-  share: { level: "L2", waves: 4 },
-  branch: { level: "L0", waves: 2 },
-  matmul: { level: "L2", waves: 8 },
+  axpy: { level: "DRAM", groups: 256 },
+  poly: { level: "L2", groups: 512 },
+  chase: { level: "L2", groups: 256 },
+  together: { level: "L2", groups: 256 },
+  share: { level: "L2", groups: 512 },
+  branch: { level: "L0", groups: 256, pattern: "mixed" },
+  matmul: { level: "L2", groups: 256 },
+  odd: { level: "L2", groups: 256 },
+  escape: { level: "L2", groups: 256 },
 };
 export const lesson = (name) => t(EN, ZH)[name];
 
