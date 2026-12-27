@@ -5,9 +5,10 @@ import { RECORDED } from "../data/recorded.js";
 import { COUNTED } from "../data/counted.js";
 import { lang, t } from "./lang.js";
 import { PARAMS, START_GLSL, lesson as lessonOf } from "./lessons.js";
-import { UNITS, parse, explain, path } from "./isa.js";
+import { UNITS, parse, path } from "./isa.js";
 import { CHIP, fit, floors } from "./model.js";
 import { quiz } from "./quiz.js";
+import { compare } from "./compare.js";
 import { scene } from "./scene.js";
 import { service, ask } from "./api.js";
 
@@ -63,30 +64,17 @@ function write() {
 }
 
 /* Compile */
+let lookUp = () => {}, sought = null;
+export const onLookUp = (open) => { lookUp = open; };
+/** Shows this example, and in the Compile step the first line for which `test(form, line)` holds. */
+export const seek = (name, test) => { openExample(name); sought = test; };
 function compile() {
-  const words = h("p", { class: "now", role: "status" });
   const mix = {};
   for (const one of program.code) mix[one.unit] = (mix[one.unit] ?? 0) + 1;
-  const choose = (line, one) => {
-    isa.querySelector(".here")?.classList.remove("here");
-    line.classList.add("here");
-    words.replaceChildren(h("b", { text: t(`${UNITS[one.unit].name}: `, `${UNITS[one.unit].name}：`) }), explain(one));
-  };
-  const isa = h("ol", { class: "isa" }, program.code.map((one) => {
-    const line = h("li", { class: `u-${one.unit}${one.matrix ? " matrix" : ""}` },
-      h("button", { type: "button", onclick: () => choose(line, one) }, h("code", { text: one.text })));
-    line.addEventListener("mouseenter", () => choose(line, one));
-    return line;
-  }));
-  const { stats } = form;
-  const most = program.code.findIndex((one) => one.matrix || one.unit === "vmem");
-  choose(isa.children[Math.max(0, most)], program.code[Math.max(0, most)]);
-  return h("div", {},
-    h("div", { class: "three" },
-      h("div", {}, h("h3", { text: t("GLSL, what you write", "GLSL，你写的") }), h("pre", { text: form.glsl })),
-      h("div", {}, h("h3", { text: t("SPIR-V, what the driver gets", "SPIR-V，交给驱动的") }), h("pre", { text: form.spirv })),
-      h("div", {}, h("h3", { text: t("RDNA3 machine code, what really runs", "RDNA3 机器码，真正执行的") }), h("div", { class: "dark" }, isa))),
-    h("div", { class: "dark" }, words),
+  const { stats } = form, panes = compare(form, program, lookUp);
+  if (sought) panes.find(sought);
+  sought = null;
+  return h("div", {}, panes,
     h("div", { class: "mix", "aria-label": t("Instructions by unit", "指令的组成") }, Object.entries(mix).map(([unit, n]) => h("span", { class: `u-${unit}`, style: `flex:${n}` }, h("b", { text: n }), ` ${UNITS[unit].name}`))),
     h("div", { class: "totals" }, [[stats.vgprs, t("vector registers per wave", "个向量寄存器，每个波次")], [`${number(stats.lds)} B`, t("of shared memory per workgroup", "共享内存，每个工作组")], [stats.spilled ? t(`${stats.spilled}`, `${stats.spilled} 个`) : t("None", "没有"), t("registers spilled to memory", "寄存器放不下、存到内存的（spill）")]]
       .map(([value, text]) => h("div", {}, h("b", { text: value }), h("span", { text })))),

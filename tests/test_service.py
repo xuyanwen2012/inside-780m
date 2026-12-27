@@ -76,6 +76,17 @@ class Service(unittest.TestCase):
         self.assertIn("nonsense", answer["error"])
         self.assertEqual(self.ask("compile", glsl='#version 460\n#include "/etc/passwd"\nvoid main(){}')[0], 422)
 
+    def test_machine_code_knows_its_source(self) -> None:
+        status, answer = self.ask("compile", glsl=(ROOT / "shaders/axpy.comp").read_text())
+        self.assertEqual(status, 200)
+        asm = [line.strip() for line in answer["isa"].splitlines() if line.startswith("\t")]
+        spirv = [line for line in answer["spirv"].splitlines() if line.strip()]
+        self.assertEqual((len(answer["origins"]), len(answer["lines"])), (len(asm), len(spirv)))
+        store = answer["origins"][next(at for at, line in enumerate(asm) if line.startswith("buffer_store"))]
+        self.assertTrue(store["sure"])
+        self.assertIn("OpStore", spirv[store["from"][0]])
+        self.assertIn("y[i] =", answer["glsl"].splitlines()[answer["lines"][store["from"][0]] - 1])
+
     def test_errors_follow_the_language_of_the_page(self) -> None:
         for language, words in (("en", "#include does not work"), ("zh", "不能用 #include")):
             headers = {"X-Inside-780M": "1", "X-Language": language}

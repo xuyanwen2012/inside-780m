@@ -9,6 +9,7 @@
 | 芯片 | 整块 GPU 的结构图，点一块就放大：WGP、CU、SIMD、寄存器、共享内存、各级缓存。可以让五次读取同时出发，看谁先回来 |
 | 跟一个 shader 走 | 写 → 编译 → 派发 → 执行 → 数一数。有 7 个例子，也可以自己写 GLSL |
 | 做实验 | 内存通道、算力和内存的上限、时钟 |
+| 速查 | 151 条 GLSL、SPIR-V 和 RDNA3，可以搜索，写明谁会变成谁，在哪个例子里能看到 |
 | 测验 | 79 道题，每个选项都写了为什么对或者为什么错。同样的题也出现在各个部件、例子和步骤旁边。答案记在浏览器里，可以重做答错的 |
 
 ## 打开
@@ -39,6 +40,7 @@ server/install_host.sh rocky-ryzen
 ## 哪些是真的，哪些是模型
 
 - 机器码是真的，由 RADV 为 780M 生成。
+- 源码、SPIR-V 和机器码之间的连线来自驱动自己的调试信息（`server/origins.py`）。虚线是推断的：编译器自己加的等待、提示和复制，连到它们所服务的那条指令。
 - 等待周期、带宽和 Llama 的 counter 是在 780M 上测的，出处见 [SOURCES.md](SOURCES.md)。
 - **执行动画是模型**，不是硬件跟踪。它用真的机器码和测过的周期数推演一个 SIMD，假设所有数据都来自同一级缓存。
 
@@ -51,6 +53,7 @@ server/install_host.sh rocky-ryzen
 | `server/serve.py` | 本地服务，只接受本机访问 |
 | `server/host.py` | 在有 780M 的机器上运行 |
 | `server/build_examples.py` | 重新编译例子，生成 `web/data/examples.js` |
+| `server/check_reference.py` | 实际编译一遍，核对速查里“谁会变成谁” |
 | `server/build_recorded.py` | 从 radeon-780m 取出 Llama 的 counter，生成 `web/data/recorded.js` |
 
 ## 测试

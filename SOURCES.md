@@ -11,6 +11,7 @@
 | 内存通道由地址第 8、9 位决定 | `records/2026-12-24-780m-memory-channels` |
 | Llama 3.2 1B 的 counter | `records/2026-12-23-780m-counters/results/llama-1b/counters.csv` |
 | 矩阵乘峰值 16.1 T/s | Mesa 26.3.3 上的实测，比纸面推算的 16.2 T/s（`docs/performance.md`）略低 |
+| 速查里的指令和代价 | `docs/rdna3.md`、`docs/spirv-isa.md`；乘加、矩阵乘和内存是实测，其余是 LLVM 的模型 |
 | 例子的机器码 | Mesa 26.3.3 的 RADV，编译给 780M。别的版本可能不同：25.2.8 编译的 `share` 多读一次共享内存 |
 | axpy 和 share 的 counter | 2026-12-27 在 780M 上用 `tests/jobs/*.json` 和 `capture.py --counters` 抓取，938 MHz |
 

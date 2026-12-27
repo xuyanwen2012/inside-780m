@@ -7,6 +7,8 @@ import { PARTS as PARTS_ZH } from "../web/js/parts.zh.js";
 import { WORDS as WORDS_EN } from "../web/js/lessons.en.js";
 import { WORDS as WORDS_ZH } from "../web/js/lessons.zh.js";
 import { QUESTIONS } from "../web/js/questions.js";
+import { ENTRIES } from "../web/js/entries.js";
+import { covers, entryOf } from "../web/js/code.js";
 import { PARAMS } from "../web/js/lessons.js";
 import { EXAMPLES } from "../web/data/examples.js";
 import { parse, explain, path } from "../web/js/isa.js";
@@ -150,6 +152,39 @@ test("the answers that can be computed", () => {
   const used = (stride) => new Set(Array.from({ length: 16 }, (_, i) => channel(i * stride))).size;
   assert.equal(answer("channels", "Layers are 8448"), String(used(8448)));
   assert.equal(answer("count", "1024 groups"), (1024 * 2 * 11).toLocaleString("en-US"));
+});
+
+test("every instruction knows where it comes from", () => {
+  for (const [name, forms] of Object.entries(EXAMPLES))
+    for (const { glsl, spirv, isa, lines, origins } of Object.values(forms)) {
+      const code = parse(isa).code, text = spirv.split("\n").filter((line) => line.trim());
+      assert.deepEqual([lines.length, origins.length], [text.length, code.length], name);
+      assert.ok(lines.every((line) => line >= 0 && line <= glsl.split("\n").length), name);
+      assert.ok(origins.every(({ from }) => from.every((n) => n in text)), name);
+      // What does the work was linked by the driver itself. Two exchanges between lanes in a wave of 64 are the exception.
+      const open = code.filter((one, i) => ["valu", "vmem", "lds"].includes(one.unit) && !origins[i].sure && !/^v_mov|permute|permlane|cndmask/.test(one.op));
+      assert.deepEqual(open.map((one) => one.text), [], name);
+      // A load of a buffer comes from a load in SPIR-V, a store from a store.
+      code.forEach((one, i) => { if (one.unit === "vmem") for (const n of origins[i].from) assert.match(text[n], one.load ? /Load/ : /Store/, `${name}: ${one.text}`); });
+    }
+});
+
+test("the reference covers the examples, and its links lead somewhere", () => {
+  const names = Object.fromEntries(Object.entries(ENTRIES).map(([form, groups]) => [form, groups.flatMap(([, entries]) => entries.map(([name]) => name))]));
+  for (const [form, list] of Object.entries(names)) assert.equal(new Set(list).size, list.length, form);
+  for (const [form, next] of [["glsl", "spirv"], ["spirv", "rdna3"]])
+    for (const [, entries] of ENTRIES[form]) for (const [name, , , , becomes] of entries) for (const one of becomes) assert.ok(names[next].includes(one), `${name} leads to ${one}`);
+  for (const forms of Object.values(EXAMPLES))
+    for (const { spirv, isa } of Object.values(forms)) {
+      for (const line of spirv.split("\n").filter((one) => one.trim())) assert.ok(entryOf("spirv", line), line);
+      for (const { text } of parse(isa).code) assert.ok(entryOf("rdna3", text), text);
+    }
+  assert.ok(covers("v_cmp*", "v_cmpx_lt_f32_e32") && covers("v_add_f32", "v_add_f32_e32") && !covers("s_waitcnt", "s_waitcnt_depctr"));
+  for (const groups of Object.values(ENTRIES))
+    for (const [title, entries] of groups) {
+      assert.doesNotMatch(title[0], /\p{Script=Han}/u);
+      for (const [name, code, en] of entries) assert.doesNotMatch(name + code + en, /\p{Script=Han}/u);
+    }
 });
 
 test("the examples are the shaders of this repository", () => {

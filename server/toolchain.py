@@ -8,6 +8,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+import origins
+
 HERE = Path(__file__).resolve().parent
 BUILD = Path(os.environ.get("INSIDE780M_BUILD", Path.home() / ".cache/inside-780m"))
 STATS = {
@@ -48,14 +50,15 @@ def build(name: str) -> Path:
     return program
 
 
-def spirv(glsl: str, folder: Path) -> Path:
-    source, code = folder / "shader.comp", folder / "shader.spv"
+def spirv(glsl: str, folder: Path, debug: bool = False) -> Path:
+    """With `debug`, the same code that also says which line of GLSL it comes from."""
+    source, code = folder / "shader.comp", folder / ("debug.spv" if debug else "shader.spv")
     source.write_text(glsl)
     # No #include: it could read any file of this machine.
     if re.search(r"^\s*#\s*include", glsl, re.MULTILINE):
         raise ToolError("#include does not work here", "这里不能用 #include")
     done = subprocess.run(
-        ["glslc", "--target-env=vulkan1.3", "-O", source, "-o", code], capture_output=True, text=True, timeout=20
+        ["glslc", "--target-env=vulkan1.3", "-O", *["-g"][: int(debug)], source, "-o", code], capture_output=True, text=True, timeout=20
     )
     if done.returncode:
         raise ToolError(done.stderr.replace(str(source), "shader.comp").strip())
@@ -122,16 +125,16 @@ def disassembled(code: Path) -> str:
     ).stdout
 
 
-def machine_code(code: Path, lanes: int, bindings: list[int]) -> tuple[str, dict, str]:
-    """The disassembly, the statistics and the version of the driver."""
+def compiler_output(code: Path, lanes: int, bindings: list[int], more: dict) -> str:
+    """What the driver prints while it compiles the shader. `more`: environment variables."""
     icd = driver()
     shim = icd.parents[3] / "lib64/libamdgpu_noop_drm_shim.so"
-    env = {name: value for name, value in os.environ.items() if not name.startswith(("RADV_", "VK_"))} | {
+    env = {name: value for name, value in os.environ.items() if not name.startswith(("RADV_", "VK_", "ACO_"))} | {
         "VK_DRIVER_FILES": str(icd),
         # A Mesa built with the DRM shim pretends to have the device, any other one can be told so.
         **({"LD_PRELOAD": str(shim), "AMDGPU_GPU_ID": "phoenix"} if shim.exists() else {"RADV_FORCE_FAMILY": "phoenix"}),
-        "RADV_DEBUG": "cs,asm,shaderstats",
         "MESA_SHADER_CACHE_DISABLE": "true",
+        **more,
     }
     names = ",".join(f"0.{binding}.7.1" for binding in bindings) or "-"
     done = subprocess.run(
@@ -140,6 +143,11 @@ def machine_code(code: Path, lanes: int, bindings: list[int]) -> tuple[str, dict
     text = done.stderr + done.stdout
     if done.returncode or "disasm:" not in text:
         raise ToolError("The driver made no machine code:\n" + text[-1500:], "驱动没有编译出机器码：\n" + text[-1500:])
+    return text
+
+
+def machine_code(text: str) -> tuple[str, dict, str]:
+    """The disassembly, the statistics and the version of the driver."""
     lines = text.split("disasm:", 1)[1].split("*** SHADER STATS ***")[0].splitlines()
     isa = [line.split(";")[0].rstrip() for line in lines if re.match(r"\s+[a-z]|BB\d+:", line)]
     stats = {short: int(re.search(rf"^{name}: (\d+)", text, re.MULTILINE)[1]) for name, short in STATS.items()}
@@ -148,10 +156,15 @@ def machine_code(code: Path, lanes: int, bindings: list[int]) -> tuple[str, dict
 
 
 def translate(glsl: str, lanes: int = 32) -> dict:
-    """All forms of a shader."""
+    """All forms of a shader, and which part of one comes from which part of the other (see origins.py)."""
     with tempfile.TemporaryDirectory() as folder:
         code = spirv(glsl, Path(folder))
         about = reflect(glsl, Path(folder))
+        bindings = [one["binding"] for one in about["buffers"]]
         text = disassembled(code)
-        isa, stats, version = machine_code(code, lanes, [one["binding"] for one in about["buffers"]])
-    return {"glsl": glsl, "lanes": lanes, "spirv": text, "isa": isa, "stats": stats, "driver": version, **about}
+        output = compiler_output(code, lanes, bindings, {"RADV_DEBUG": "cs,ir,asm,shaderstats"})
+        isa, stats, version = machine_code(output)
+        named = spirv(glsl, Path(folder), debug=True)
+        marked = compiler_output(named, lanes, bindings, origins.MARKED)
+        links = origins.links(glsl, text, named.read_bytes(), isa, output, marked)
+    return {"glsl": glsl, "lanes": lanes, "spirv": text, "isa": isa, "stats": stats, "driver": version, **links, **about}
