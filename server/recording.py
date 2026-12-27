@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Turns a thread trace of the 780M (.rgp) into the JSON that the page plays: where and when every wave ran.
 
-    recording.py FILE.rgp OUT.json [--dispatch N] [--detail 48] [--tools ~/Desktop/radeon-780m/tools/gpu-counters]
+    recording.py FILE.rgp OUT.json [--dispatch N] [--lanes 32] [--clock 938] [--detail 48] [--tools ~/Desktop/radeon-780m/tools/gpu-counters]
 
 Reading and decoding is done by rgp_report.py in --tools, and by AMD's trace decoder. The result:
 
@@ -10,10 +10,12 @@ Reading and decoding is done by rgp_report.py in --tools, and by AMD's trace dec
     detail  {wgp, simd, waves: [{wave, parts, steps}]}
         A trace records instructions on one SIMD only. wave: index into waves.
         parts   [from, to, state]                issuing, waiting, stalled or idle
-        steps   [cycle, instruction]             when it was issued, and its number in the shader, counted from 0
+        steps   [cycle, instruction]             when it was issued, and its number in the shader as Mesa prints it,
+                                         from 0: equal instructions in a row count once
 
 Without --dispatch it takes the dispatch with the most waves. A trace knows neither the workgroup of a wave nor which
-lanes were on. The times hold for the clock of the capture.
+lanes were on. The times hold for the clock of the capture. A trace of a few µs tells the clock only roughly, and short
+code may not show how many lanes it is for: --clock and --lanes give what is known.
 """
 
 import argparse
@@ -21,6 +23,7 @@ import json
 import re
 import sys
 from collections import Counter, defaultdict
+from itertools import accumulate, pairwise
 from pathlib import Path
 
 ARRAYS = 128  # the decoder numbers the WGPs of the second shader array from here
@@ -72,7 +75,9 @@ def recording(report, trace: bytes, wanted: int | None, most: int) -> dict:
     if shader is None:
         sys.exit("the trace does not hold the code of this dispatch")
     code = sorted(address for address, index in isa.shader.items() if index == shader)
-    place = {address: at for at, address in enumerate(code)}
+    # Mesa prints equal instructions in a row, such as three s_nop, only once, and the page numbers them as printed.
+    printed = accumulate((isa.at[one] != isa.at[before] for before, one in pairwise(code)), initial=0)
+    place = dict(zip(code, printed, strict=True))
     ticks, origin = records.realtime, waves[0][0]
     clock = (ticks[-1].shader_clock - ticks[0].shader_clock) / (ticks[-1].realtime_clock - ticks[0].realtime_clock)
 
@@ -116,6 +121,8 @@ def main() -> None:
     parser.add_argument("rgp", type=Path)
     parser.add_argument("out", type=Path)
     parser.add_argument("--dispatch", type=int)
+    parser.add_argument("--lanes", type=int, choices=(32, 64), help="if the code does not show it")
+    parser.add_argument("--clock", type=int, metavar="MHZ", help="that was held during the capture")
     parser.add_argument("--detail", type=int, default=48, metavar="N", help="keep the first N waves in detail")
     parser.add_argument("--tools", type=Path, default=TOOLS)
     args = parser.parse_args()
@@ -123,6 +130,8 @@ def main() -> None:
     import rgp_report  # ty: ignore[unresolved-import]
 
     result = recording(rgp_report, args.rgp.read_bytes(), args.dispatch, args.detail)
+    result["lanes"] = result["lanes"] or args.lanes or sys.exit("give --lanes: the code does not show it")
+    result["clock_mhz"] = args.clock or result["clock_mhz"]
     args.out.write_text(json.dumps(result, separators=(",", ":")) + "\n")
 
 
