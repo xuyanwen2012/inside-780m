@@ -16,7 +16,7 @@ import { service, ask } from "./api.js";
 
 export const steps = () => [["write", t("Write", "写")], ["compile", t("Compile", "编译")], ["dispatch", t("Dispatch", "派发")], ["execute", t("Execute", "执行")], ["count", t("Count", "数一数")]];
 const saved = (() => { try { return JSON.parse(localStorage.getItem("inside-780m")) ?? {}; } catch { return {}; } })();
-const state = { name: "axpy", lanes: 32, groups: 1024, own: null, draft: saved.draft ?? START_GLSL, params: null, ran: null };
+const state = { name: "axpy", lanes: 32, own: null, draft: saved.draft ?? START_GLSL, params: null, ran: null };
 let form, program;
 
 function load() {
@@ -25,15 +25,35 @@ function load() {
   form = forms?.[state.lanes] ?? forms?.["32"] ?? EXAMPLES.axpy["32"];
   state.lanes = form.lanes;
   program = parse(form.isa);
-  state.params = { groups: 256, slots: 16, level: "L2", trips: state.name === "poly" ? 16 : 4, place: [0, 0, 0], time: 0, ...PARAMS[state.name] };
+  state.params = { groups: 512, slots: 16, level: "L2", trips: state.name === "poly" ? 16 : 4, place: [0, 0, 0], ...PARAMS[state.name] };
   state.steps = state.ran = null;
 }
 /** What stands after the slash in the address: the example, and its wave size if that is 64. */
 const address = (to) => `${to}/${state.name}${state.lanes === 64 ? "-64" : ""}`;
+/** The state of the Execute step, so that a link leads to the same moment: only what is not as at the start. */
+function moment() {
+  const { groups, slots, level, pattern, place, time } = state.params, first = { groups: 512, level: "L2", ...PARAMS[state.name] }, list = [];
+  if (groups !== first.groups) list.push(`groups=${groups}`);
+  if (slots !== 16) list.push(`slots=${slots}`);
+  if (level !== first.level) list.push(`data=${level}`);
+  if (pattern !== first.pattern) list.push(`x=${pattern}`);
+  const moved = time !== undefined && time !== state.params.opening;
+  if (moved || place.join() !== (state.params.home ?? [0, 0, 0]).join()) list.push(`wave=${place.join(".")}`);
+  if (moved) list.push(`cycle=${Math.round(time)}`);
+  return list.length ? `?${list.join("&")}` : "";
+}
+function remember() { try { history.replaceState(null, "", `#${address(step)}${step === "execute" && !state.missing ? moment() : ""}`); } catch { /* a frame may forbid it, then the address just stays shorter */ } }
+function recall(text) {
+  const asked = new URLSearchParams(text), params = state.params, whole = (key, low, high) => { const n = Math.round(+asked.get(key)); return asked.has(key) && n >= low && n <= high ? n : undefined; };
+  const place = (asked.get("wave") ?? "").split(".").map(Number), first = { groups: 512, level: "L2", pattern: undefined, ...PARAMS[state.name] };
+  Object.assign(params, { groups: whole("groups", 1, 1024) ?? first.groups, slots: whole("slots", 1, 16) ?? 16, level: ["L0", "GL1", "L2", "DRAM"].includes(asked.get("data")) ? asked.get("data") : first.level, time: whole("cycle", 0, 1e7),
+    pattern: ["mixed", "blocks", "same"].includes(asked.get("x")) ? asked.get("x") : first.pattern, place: place.length === 3 && place.every((n, i) => Number.isInteger(n) && n >= 0 && n < [6, 4, 16][i]) ? place : [0, 0, 0] });
+}
 export function openAddress(place) {
-  const [name, lanes = "32"] = (place ?? "").split("-");
-  if (!(name in PARAMS || name === "own") || (form && name === state.name && +lanes === state.lanes)) return;
-  state.name = name; state.lanes = +lanes === 64 ? 64 : 32; load();
+  const [where, asked] = (place ?? "").split("?"), [name, lanes = "32"] = where.split("-");
+  if (!(name in PARAMS || name === "own")) return;
+  if (!form || name !== state.name || +lanes !== state.lanes) { state.name = name; state.lanes = +lanes === 64 ? 64 : 32; load(); }
+  if (asked) recall(asked);
 }
 const pick = (name) => { state.name = name; load(); location.hash = address(step); };
 export const openExample = (name) => { state.name = name; load(); };
@@ -64,8 +84,7 @@ function write() {
   const pack = h("div", { class: "threads" }, Array.from({ length: Math.ceil(shown / state.lanes) }, (_, wave) =>
     h("div", {}, h("span", { text: t(`Wave ${wave}`, `波次 ${wave}`) }), h("div", {}, Array.from({ length: Math.min(state.lanes, shown - wave * state.lanes) }, () => h("i"))))));
   return h("div", { class: "two" },
-    h("div", {}, editor, own ? h("div", { class: "row" }, service ? go : "", h("button", { type: "button", text: t("Back to the first example", "换回开头的例子"), onclick: () => { state.draft = START_GLSL; render(); } })) : "", error,
-      own && !service ? h("p", { class: "note", text: t("Compiling your own code needs the local service: run server/serve.py of the project and open the address it prints. Without it, the 9 examples above are already compiled.", "编译自己的代码需要在电脑上打开本地服务：运行项目里的 server/serve.py，再打开它给出的地址。没有服务时，可以用上面 9 个已经编译好的例子。") }) : "",
+    h("div", {}, own && !service ? h("p", { class: "note", text: t("Compiling your own code needs the local service: run server/serve.py of the project and open the address it prints. Without it, the 9 examples above are already compiled.", "编译自己的代码需要在电脑上打开本地服务：运行项目里的 server/serve.py，再打开它给出的地址。没有服务时，可以用上面 9 个已经编译好的例子。") }) : "", editor, own ? h("div", { class: "row" }, service ? go : "", h("button", { type: "button", text: t("Back to the first example", "换回开头的例子"), onclick: () => { state.draft = START_GLSL; render(); } })) : "", error,
       own ? h("p", { class: "small", text: t("Storage buffers and push constants work, images do not.", "支持 storage buffer 和 push constant，不支持图像。") }) : h("button", { type: "button", text: t("Edit a copy", "拿它来改"), onclick: () => { state.draft = form.glsl; pick("own"); } })),
     h("div", {}, lesson() ? section(t("What to look for", "看什么"), h("p", { text: (state.lanes === 64 && lesson().see64) || lesson().see })) : "",
       section(t(`You write 1 thread, the hardware runs ${state.lanes} at a time`, `你写的是 1 个线程，硬件一次跑 ${state.lanes} 个`),
@@ -94,7 +113,7 @@ function compile() {
 /* Dispatch */
 function dispatch() {
   const threads = form.local.reduce((a, b) => a * b, 1);
-  const from = () => ({ vgprs: form.stats.vgprs, lds: form.stats.lds, local: threads, lanes: state.lanes, groups: state.groups });
+  const from = () => ({ vgprs: form.stats.vgprs, lds: form.stats.lds, local: threads, lanes: state.lanes, groups: state.params.groups });
   let now = from(), round = 0, timer = 0;
   const cells = [], picture = s("svg", { viewBox: "0 0 960 340", class: "scene", role: "img", "aria-label": t("Which workgroups are on each WGP", "每个 WGP 上放了哪些工作组") });
   for (let wgp = 0; wgp < 6; ++wgp) {
@@ -136,9 +155,9 @@ function dispatch() {
     clearInterval(timer); round = 0; draw();
     timer = setInterval(() => { if (!picture.isConnected || round >= fit(now).rounds - 1) return clearInterval(timer); ++round; draw(); }, still() ? 0 : Math.max(60, Math.min(700, 5000 / fit(now).rounds)));
   };
-  const change = (key, scale = 1) => (value) => { now[key] = value * scale; clearInterval(timer); draw(); if (key === "groups") state.groups = value; };
+  const change = (key, scale = 1) => (value) => { now[key] = value * scale; clearInterval(timer); draw(); if (key === "groups") state.params.groups = value; };
   const sliders = {
-    groups: slider("groups", t("Workgroups", "工作组总数"), { min: 1, max: 2048, value: now.groups }, change("groups")),
+    groups: slider("groups", t("Workgroups", "工作组总数"), { min: 1, max: 1024, value: now.groups }, change("groups")),
     vgprs: slider("vgprs", t("Registers per wave", "每个波次的寄存器"), { min: 8, max: 256, step: 8, value: now.vgprs }, change("vgprs")),
     lds: slider("lds", t("Shared memory per group", "每组的共享内存"), { min: 0, max: 64, value: Math.ceil(now.lds / 1024), format: (n) => `${n} KiB` }, change("lds", 1024)),
     waves: slider("group-waves", t("Waves per group", "每组的波次"), { min: 1, max: 32, value: wavesPerGroup(), format: (n) => t(`${n}`, `${n} 个`) }, (n) => change("local")(n * now.lanes)),
@@ -163,12 +182,12 @@ function dispatch() {
 }
 
 /* Execute */
-const execute = () => h("div", {}, watch(state.name, form, program, state.params), quiz("execute"));
+const execute = () => h("div", {}, watch(state.name, form, program, state.params, remember), quiz("execute"));
 
 /* Count */
 const bar = (name, share, tone, note) => h("div", { class: "bar" }, h("span", { text: name }), h("div", {}, h("i", { style: `width:${Math.min(100, share * 100)}%;background:${tone}` })), h("b", { text: note ?? `${(share * 100).toFixed(0)} %` }));
 
-function recorded() {
+export function recorded() {
   const panel = h("div", {});
   const show = (i) => {
     const one = RECORDED[i], bytes = one.read + one.write;
@@ -250,15 +269,14 @@ function checked() {
 }
 
 function count() {
-  const rows = expected(state.groups), waves = state.groups * wavesPerGroup(), loops = program.code.some((one) => one.branch && one.target <= one.at);
+  const rows = expected(state.params.groups), waves = state.params.groups * wavesPerGroup(), loops = program.code.some((one) => one.branch && one.target <= one.at);
   return h("div", { class: "two" },
-    h("div", {}, section(t(`Your shader: what ${state.groups} workgroups should add up to`, `你的 shader：${state.groups} 个工作组应该数出多少`),
+    h("div", {}, section(t(`Your shader: what ${state.params.groups} workgroups should add up to`, `你的 shader：${state.params.groups} 个工作组应该数出多少`),
       h("p", { text: t("Counters are no mystery: whenever a wave executes an instruction, its counter goes up by 1. So most of them can be predicted and then compared with the hardware. Where they differ, there is something to find out.", "counter 不神秘：每个波次执行一条指令，对应的计数器就加 1。所以大部分数可以先自己算出来，再和硬件对。对不上的地方，就是值得查的地方。") }),
       h("dl", { class: "counts" }, rows.map(([name, all], i) => h("div", {}, h("dt", { text: name }), h("dd", {}, number(all), i && all % waves === 0 ? h("small", { text: ` = ${waves} × ${all / waves}` }) : "")))),
       h("p", { class: "small", text: (loops && state.name === "own" ? t(`Predicted from the machine code, with ${wavesPerGroup()} waves per group and ${state.params.trips} rounds of the loop.`, `由机器码推算。每组 ${wavesPerGroup()} 个波次，循环按 ${state.params.trips} 圈算。`) : t(`Predicted from the machine code, with ${wavesPerGroup()} waves per group.`, `由机器码推算。每组 ${wavesPerGroup()} 个波次。`)) })),
       checked(), section(t("Run it on the hardware", "在真机上跑一次"), live()),
-      quiz("count")),
-    recorded());
+      quiz("count")));
 }
 
 const VIEWS = { write, compile, dispatch, execute, count };
@@ -267,10 +285,14 @@ export function render(next = step) {
   const STEPS = steps();
   step = next;
   if (!form) load();
-  try { history.replaceState(null, "", `#${address(step)}`); } catch { /* a frame may forbid it, then the address just stays shorter */ }
+  remember();
+  $("view-journey").dataset.step = step;
   const names = [...Object.keys(PARAMS).map((name) => [name, name]), ["own", t("Your own", "自己写")]];
   $("shader").replaceChildren(choice(t("Example", "例子"), names, state.name, pick),
     choice(t("Wave size", "波次宽度"), EXAMPLES[state.name]?.["64"] || state.own?.["64"] ? [[32, "32"], [64, "64"]] : [[32, "32"]], state.lanes, (lanes) => { state.lanes = lanes; load(); location.hash = address(step); }));
+  $("shader").querySelectorAll(".choice:first-child button").forEach((button, i) => { button.title = names[i][0] === "own" ? (service ? "" : t("Compiling needs the service on your own computer", "编译需要先在你的电脑上打开服务")) : lessonOf(names[i][0]).title; });
+  const examples = $("shader").querySelector(".choice"), chosen = examples.querySelector("[aria-pressed=true]"); // on a phone the row scrolls
+  if (chosen) examples.scrollLeft = chosen.getBoundingClientRect().left - examples.getBoundingClientRect().left - 60;
   $("step-title").textContent = state.name === "own" ? t("Write your own shader", "自己写一个 shader") : lesson().title;
   $("steps").replaceChildren(...STEPS.map(([id, text]) => h("a", { href: `#${address(id)}`, text, "aria-current": id === step ? "step" : undefined })));
   $("step").replaceChildren(state.missing && step !== "write" ? h("div", { class: "note" }, h("p", { text: service ? t("Your shader is not compiled yet. Press Compile in the Write step.", "你的 shader 还没有编译。请到“写”那一步按“编译”。") : t("Your shader is not compiled, so there is nothing to show here. Compiling needs the local service, see the Write step. The examples work without it.", "你的 shader 还没有编译，所以这里没有东西可看。编译要用本地服务，见“写”那一步。例子不需要它。") })) : VIEWS[step]());

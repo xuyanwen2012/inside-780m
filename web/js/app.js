@@ -9,6 +9,12 @@ import { labs } from "./labs.js";
 import { connect } from "./api.js";
 import { lang, speak, translate } from "./lang.js";
 
+// From anywhere: / leads to the search.
+addEventListener("keydown", (event) => {
+  if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey || event.target.closest?.("input, select, textarea")) return;
+  event.preventDefault(); location.hash = "reference"; requestAnimationFrame(() => setTimeout(() => document.querySelector("#reference-here input[type=search]")?.focus()));
+});
+
 const isStep = (name) => steps().some(([id]) => id === name);
 /** The address: a page and, after a slash, a place on it, for example #chip/wgp-0, #execute/poly-64 or #basics/exec. */
 const here = () => (location.hash.slice(1) || "chip").split("/");

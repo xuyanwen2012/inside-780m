@@ -40,6 +40,41 @@ export function slider(id, label, { min, max, step = 1, value, format = String }
   return box;
 }
 
+/** One of several, in a small menu. */
+export function menu(id, label, options, chosen, change) {
+  const list = h("select", { id }, options.map(([value, text]) => h("option", { value: String(value), text })));
+  list.value = String(chosen);
+  list.addEventListener("change", () => change(options[list.selectedIndex][0]));
+  return h("label", { class: "menu", for: id }, h("span", { text: label }), list);
+}
+
+/** Explains what the mouse is on. `about` gives the text for a pointer event, or nothing. */
+export function hint(node, about) {
+  const box = document.querySelector(".hover") ?? document.body.appendChild(h("div", { class: "hover", hidden: true }));
+  const hide = () => { box.hidden = true; };
+  node.addEventListener("pointermove", (event) => {
+    const text = event.pointerType === "mouse" && !event.buttons && about(event);
+    if (!text) return hide();
+    box.hidden = false; box.textContent = text;
+    const { width, height } = box.getBoundingClientRect(), above = event.clientY > innerHeight - height - 30;
+    box.style.left = `${Math.max(6, Math.min(event.clientX + 14, innerWidth - width - 6))}px`;
+    box.style.top = `${above ? event.clientY - height - 12 : event.clientY + 18}px`;
+  });
+  node.addEventListener("pointerleave", hide); node.addEventListener("pointerdown", hide);
+}
+
+/** Tabs: [name, content]. A tab that is opened for the first time may still have to draw, so `shown` is called. */
+export function tabs(label, pages, shown) {
+  const show = (at) => { buttons.forEach((button, i) => { button.setAttribute("aria-selected", String(i === at)); button.tabIndex = i === at ? 0 : -1; panels[i].hidden = i !== at; }); shown?.(at); };
+  const buttons = pages.map(([name], i) => h("button", { type: "button", role: "tab", text: name, onclick: () => show(i), onkeydown: (event) => {
+    const way = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+    if (way) { event.stopPropagation(); const next = (i + way + pages.length) % pages.length; show(next); buttons[next].focus(); }
+  } }));
+  const panels = pages.map(([name, ...content]) => h("div", { role: "tabpanel", "aria-label": name }, content));
+  show(0);
+  return h("div", { class: "tabs" }, h("div", { role: "tablist", "aria-label": label }, buttons), panels);
+}
+
 export const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 export const number = (value) => Math.round(value).toLocaleString("en-US");
 /** What a wave can be doing: its name, a short one for the small boxes, and its colour. */

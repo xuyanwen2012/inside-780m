@@ -1,4 +1,5 @@
 // Three experiments with numbers that were measured on the 780M.
+import { recorded } from "./journey.js";
 import { h, s, choice, slider } from "./dom.js";
 import { quiz } from "./quiz.js";
 import { t } from "./lang.js";
@@ -63,4 +64,4 @@ function clock() {
     h("p", { class: "small", text: t("Measured on this machine on 2026-12-23.", "2026-12-23 在这台机器上实测。") }));
 }
 
-export const labs = () => [channels(), roof(), clock()];
+export const labs = () => [channels(), roof(), clock(), h("section", { class: "lab" }, recorded())];

@@ -26,7 +26,7 @@ function pencil(canvas, height) {
 
 export function recording(name, form, code) {
   if (!LOAD[name]) return "";
-  const box = h("section", { class: "recording" }, h("h3", { text: t("Recorded on a real 780M", "真机上录下来的") }));
+  const box = h("section", { class: "recording" });
   if (form.lanes !== 32) { box.append(h("p", { text: t("This example was recorded with waves of 32. Switch the wave size to see it.", "这个例子是用 32 宽的波次录的。把波次宽度换成 32 就能看到。") })); return box; }
   LOAD[name]().then(({ default: trace }) => fill(trace)).catch(() => box.append(h("p", { text: t("The recording could not be loaded.", "录像没有读出来。") })));
 
@@ -114,7 +114,7 @@ export function recording(name, form, code) {
     const off = model.cycles / trace.cycles - 1, percent = `${Math.abs(off * 100).toFixed(0)} %`;
     const most = (list) => Math.round(Math.max(...list)), row = (what, a, b) => h("tr", {}, h("th", { scope: "row", text: what }), h("td", { text: number(a) }), h("td", { text: number(b) }));
     box.append(
-      h("p", { text: t("A thread trace of the third of five equal dispatches: 512 workgroups, waves of 32. Drag either picture.", "五次相同的 dispatch 里第三次的线程跟踪：512 个工作组，波次宽 32。两张图都可以拖动。") }),
+      h("p", { text: t("A thread trace of the third of five equal dispatches: 512 workgroups, waves of 32. Drag either picture. The model was run again under the same conditions (512 workgroups, 938 MHz, data in DRAM), so its cycles differ from those of the bench above.", "五次相同的 dispatch 里第三次的线程跟踪：512 个工作组，波次宽 32。两张图都可以拖动。模型用同样的条件又算了一遍（512 个工作组、938 MHz、数据在内存），所以这里的周期数和上面工作台的不同。") }),
       h("div", { class: "dark" }, strip,
         h("p", { class: "key" }, h("span", {}, h("i", { style: "background:#ffd035" }), t("waves on the GPU, recorded", "GPU 上的波次，录到的")), h("span", {}, h("i", { style: "background:#7f9bff;height:3px;vertical-align:middle" }), t("the model, same clock, data in DRAM", "模型，同样的时钟，数据在内存"))),
         map, say, rows,

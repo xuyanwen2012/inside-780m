@@ -135,7 +135,7 @@ export function compare(form, program, lookUp) {
 
   const panes = { glsl: h("div", { class: "pane" }, left), spirv: h("div", { class: "pane" }, fold, middle), rdna3: h("div", { class: "pane" }, right) };
   const board = h("div", { class: "board3" },
-    h("h3", { text: t("GLSL, what you write", "GLSL，你写的") }), h("h3", { text: t("SPIR-V, what the driver gets", "SPIR-V，交给驱动的") }, h("small", { text: "glslc -O" })), h("h3", { text: t("RDNA3 machine code, what really runs", "RDNA3 机器码，真正执行的") }, h("small", { text: t("RADV, fully optimized", "RADV，完整优化") })),
+    h("h3", { text: t("GLSL, what you write", "GLSL，你写的") }), h("h3", { text: t("SPIR-V, what the driver gets", "SPIR-V，交给驱动的") }, h("small", { text: "glslc -O" })), h("h3", { text: t("RDNA3, what runs", "RDNA3，真正执行的") }, h("small", { text: t("RADV, fully optimized", "RADV，完整优化") })),
     panes.glsl, panes.spirv, panes.rdna3, wires);
   const box = h("div", { class: "compare" }, h("div", { class: "words" }, words, h("p", { class: "hint", text: t("Point at any line. Click to keep it, click again to let go.", "指着任何一行看。点一下固定，再点一下松开。") })), board);
   box.addEventListener("keydown", (event) => { if (event.key === "Escape") { pinned = null; show(chosen.kind, chosen.i); } });
