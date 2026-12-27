@@ -267,7 +267,7 @@ export function render(next = step) {
   const STEPS = steps();
   step = next;
   if (!form) load();
-  history.replaceState(null, "", `#${address(step)}`);
+  try { history.replaceState(null, "", `#${address(step)}`); } catch { /* a frame may forbid it, then the address just stays shorter */ }
   const names = [...Object.keys(PARAMS).map((name) => [name, name]), ["own", t("Your own", "自己写")]];
   $("shader").replaceChildren(choice(t("Example", "例子"), names, state.name, pick),
     choice(t("Wave size", "波次宽度"), EXAMPLES[state.name]?.["64"] || state.own?.["64"] ? [[32, "32"], [64, "64"]] : [[32, "32"]], state.lanes, (lanes) => { state.lanes = lanes; load(); location.hash = address(step); }));
