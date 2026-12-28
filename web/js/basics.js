@@ -15,17 +15,20 @@ function bargain() {
   const compute = 40, wait = CHIP.wait.L2, rows = h("div", { class: "turns" }), words = note();
   const draw = (n) => {
     const span = 2 * (compute + wait), round = Math.max(compute + wait, n * compute);
-    const turns = (i) => [0, 1, 2].map((k) => { const from = i * compute + k * round; return from < span ? h("i", { style: `left:${(from / span) * 100}%;width:${(Math.min(compute, span - from) / span) * 100}%` }) : ""; });
+    // Each wave as if it had been running for a while: it computes, waits for its data, and queues if the unit is still busy.
+    const piece = (from, long, name) => { const a = Math.max(0, from), b = Math.min(span, from + long); return b > a ? h("i", { class: name, style: `left:${(a / span) * 100}%;width:${((b - a) / span) * 100}%` }) : ""; };
+    const turns = (i) => [-1, 0, 1, 2].map((k) => piece(i * compute + k * round, compute));
+    const waits = (i) => [-1, 0, 1, 2].map((k) => piece(i * compute + k * round + compute, wait, "wait"));
     const all = Array.from({ length: n }, (_, i) => i);
-    rows.replaceChildren(...all.map((i) => h("div", {}, h("span", { text: t(`Wave ${i}`, `波次 ${i}`) }), h("div", {}, turns(i)))),
+    rows.replaceChildren(...all.map((i) => h("div", {}, h("span", { text: t(`Wave ${i}`, `波次 ${i}`) }), h("div", {}, waits(i), turns(i)))),
       h("div", { class: "unit" }, h("span", { text: t("The unit", "计算单元") }), h("div", {}, all.map(turns))));
     const busy = Math.min(1, (n * compute) / (compute + wait)), percent = Math.round(busy * 100);
     words.replaceChildren(h("b", { text: t(`The unit computes ${percent} % of the time. `, `计算单元有 ${percent} % 的时间在算。`) }), n === 1 ? t("While wave 0 waits for its data, nobody else is there to compute. Now add waves.", "波次 0 等数据的时候，没有别人可以算。把滑块往右拖，多放几个波次。")
-      : busy < 1 ? t(`Each wave still waits ${wait} cycles, no less than before. But now others compute in the meantime.`, `每个波次还是要等 ${wait} 个周期，一点没有变短。但它等的时候，别的波次在算。`) : t("There are no gaps left. More waves would only wait for their turn.", "已经没有空当了。再多的波次，也只是排队等着轮到自己。"));
+      : busy < 1 ? t(`Each wave still waits ${wait} cycles, no less than before. But now others compute in the meantime.`, `每个波次还是要等 ${wait} 个周期，一点没有变短。但它等的时候，别的波次在算。`) : t(`There are no gaps left. The data of a wave is back after ${wait} cycles, but the unit is still busy with the others, so it queues for another ${round - compute - wait}. More waves do not make it faster.`, `已经没有空当了。一个波次的数据 ${wait} 个周期就回来了，但计算单元还在算别人的，它要再排 ${round - compute - wait} 个周期的队。再加波次不会更快。`));
   };
   draw(1);
   return h("div", { class: "dark" }, slider("turns", t("Waves that share one compute unit", "几个波次共用一个计算单元"), { min: 1, max: 12, value: 1 }, draw),
-    h("p", { class: "key" }, [["#ffd035", t(`computing, ${compute} cycles`, `在算，${compute} 个周期`)], ["#34457f", t(`waiting for data, ${wait} cycles`, `在等数据，${wait} 个周期`)], ["#262420", t("the unit has nothing to do", "计算单元空着")]].map(([colour, text]) => h("span", {}, h("i", { style: `background:${colour}` }), text)), h("span", { text: t("Time runs from left to right", "从左到右是时间") })),
+    h("p", { class: "key" }, [["#ffd035", t(`computing, ${compute} cycles`, `在算，${compute} 个周期`)], ["#34457f", t(`waiting for data, ${wait} cycles`, `在等数据，${wait} 个周期`)], ["#77714f", t("data is back, queueing", "数据到了，在排队")], ["#262420", t("the unit has nothing to do", "计算单元空着")]].map(([colour, text]) => h("span", {}, h("i", { style: `background:${colour}` }), text)), h("span", { text: t("Time runs from left to right", "从左到右是时间") })),
     rows, words);
 }
 
