@@ -8,9 +8,9 @@ export const PARTS = {
   },
   front: {
     name: "Command processor and dispatcher", like: "Like a CPU's instruction fetch plus the OS scheduler",
-    facts: [["1 + 4", "queues: graphics and compute"], ["Whole", "a workgroup is placed completely or not at all"]],
-    text: "The command processor reads the commands that the driver wrote, one after another. A dispatch is split into workgroups, which go to any WGP with room for them.",
-    tip: "Many tiny dispatches turn this into the bottleneck: the GPU is busy reading commands while the SIMDs sit empty.",
+    facts: [["1 + 4", "queues: 1 for graphics and compute, 4 for compute only. All share the same 6 WGPs"], ["Whole", "a workgroup waits in line until there is room for all its waves"]],
+    text: "The command processor reads what to do: the commands that the driver wrote, such as dispatching 512 workgroups. The dispatcher decides where: it places the workgroups one by one on a WGP with room. From then on the SIMDs do the work.",
+    tip: "Every dispatch costs time here before anything is computed. With many tiny ones, the SIMDs are done quickly and then wait for the next. Merge them if you can.",
   },
   wgp: {
     name: "WGP", like: "Workgroup processor. Comparable to one NVIDIA SM",
