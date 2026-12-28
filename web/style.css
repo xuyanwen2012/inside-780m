@@ -25,7 +25,7 @@ header a{color:inherit;text-decoration:none;display:inline-flex;align-items:cent
 #map .part{cursor:pointer;outline:none}#map .part:hover>.body,#map .part:focus-visible>.body{stroke:#fff;stroke-width:3}#map .part.chosen>.body,#map .slots.chosen>.hit,#map .lanes.chosen>.hit{stroke:#fff;stroke-width:2.5}
 #map .simd.chosen>.body,#map .slots.chosen>.hit,#map .lanes.chosen>.hit{stroke-width:1}#map .simd:hover>.body,#map .simd:focus-visible>.body{stroke-width:1.2}
 #map .fine,#map .mid,#map .simd>.strong{opacity:0;transition:opacity .3s}#map[data-zoom=wgp] .mid,#map[data-zoom=cu] .mid,#map[data-zoom=simd] .mid,#map[data-zoom=cu] .simd>.strong,#map[data-zoom=simd] .simd>.strong,#map[data-zoom=wgp] .simd>.strong,#map[data-zoom=cu] .fine,#map[data-zoom=simd] .fine{opacity:1}
-#map .track{stroke-width:3;stroke-dasharray:5 6;fill:none}#map .racer{stroke:#161512;stroke-width:2.5}
+#map[data-zoom=cu] .front text,#map[data-zoom=simd] .front text{opacity:0}#map .track{stroke-width:3;stroke-dasharray:5 6;fill:none}#map .racer{stroke:#161512;stroke-width:2.5}
 #about h2{font-size:30px}#about .like{font-weight:700;margin-bottom:8px}#about p{line-height:1.6}
 #about dl{margin:0 0 12px;display:grid;gap:4px}#about dl div{display:grid;grid-template-columns:6.4em minmax(0,1fr);gap:10px;align-items:baseline}#about dt{font-weight:900;font-size:20px;line-height:1.3}#about dd{margin:0}
 #about .tip{background:var(--on);color:#fff;padding:10px 14px;border-radius:6px}
