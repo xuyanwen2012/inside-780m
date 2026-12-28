@@ -117,10 +117,10 @@ test("with data in DRAM the model takes about as long as the hardware", () => {
 });
 
 test("the model stays close to the thread traces", async () => {
-  // How far the length of the dispatch may be off. chase and matmul are not close, and the page says so.
-  for (const [name, off] of Object.entries({ axpy: 0.28, poly: 0.12, together: 0.16, share: 0.15, branch: 0.1, odd: 0.17, escape: 0.1 })) {
+  // chase is not close, and the page says so.
+  for (const name of ["axpy", "poly", "together", "share", "branch", "odd", "escape", "matmul"]) {
     const { default: trace } = await import(`../web/data/traces/${name}.js`), one = forms.find((other) => other.name === name && other.lanes === 32);
-    near(run(one, { level: "DRAM", clock: trace.clock_mhz * 1e6 }, 512).cycles, trace.cycles, off, name);
+    near(run(one, { level: "DRAM", clock: trace.clock_mhz * 1e6, keep: true }, 512).cycles, trace.cycles, 0.1, name);
   }
 });
 

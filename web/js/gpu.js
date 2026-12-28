@@ -35,11 +35,12 @@ export function follow(code, { lanes, threads, groups, setup, trips = 4 }) {
 }
 
 /**
+ * `keep`: stores stay in L2 and go to DRAM after the last wave, as in the recordings, whose data is smaller than L2.
  * `slots`: how many waves a SIMD may hold. `simds`: on which SIMDs waves may be placed, to look at one alone.
  * Every wave gets its place, its start and end, `times` (when each step was issued), `back` (when its result was there)
  * and `parts` (what it was doing).
  */
-export function play(code, traces, { lanes, threads, level = "L2", slots = CHIP.slots, vgprs = 16, lds = 0, simds = CHIP.simds, clock = CHIP.clock }) {
+export function play(code, traces, { lanes, threads, level = "L2", slots = CHIP.slots, vgprs = 16, lds = 0, simds = CHIP.simds, clock = CHIP.clock, keep = false }) {
   const dramCycle = CHIP.dram / clock;
   const perGroup = Math.ceil(threads / lanes), groups = traces.length / perGroup, wide = lanes / 32;
   const plan = fit({ vgprs, lds, local: threads, lanes, groups });
@@ -162,7 +163,7 @@ export function play(code, traces, { lanes, threads, level = "L2", slots = CHIP.
           home.vmem = Math.max(now, home.vmem) + takes;
           let leave = now;
           const moves = wave.bytes ? wave.bytes[step] : on * (one.words ?? 1) * 4;
-          if (level === "DRAM") { leave = Math.max(now, memory); memory = leave + moves / dramCycle; bytes += moves; }
+          if (level === "DRAM" && !(keep && one.store)) { leave = Math.max(now, memory); memory = leave + moves / dramCycle; bytes += moves; }
           const back = (wave.back[step] = Math.round(leave + (one.load ? CHIP.wait[level] - CHAIN : STORED)));
           wave.vector = now + AFTER_LOAD;
           if (one.store) wave.stored = Math.max(wave.stored, back);

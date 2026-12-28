@@ -33,7 +33,7 @@ export function recording(name, form, code) {
   function fill(trace) {
     const groups = 512, threads = form.local.reduce((a, b) => a * b, 1), clock = trace.clock_mhz * 1e6;
     const waves = trace.waves.map(([from, to, wgp, simd, slot]) => ({ from, to, wgp, simd: simdOf(simd), slot }));
-    const model = play(code, follow(code, { lanes: 32, threads, groups, setup: setupOf(name, threads, groups, "mixed") }).waves, { lanes: 32, threads, level: "DRAM", vgprs: form.stats.vgprs, lds: form.stats.lds, clock });
+    const model = play(code, follow(code, { lanes: 32, threads, groups, setup: setupOf(name, threads, groups, "mixed") }).waves, { lanes: 32, threads, level: "DRAM", vgprs: form.stats.vgprs, lds: form.stats.lds, clock, keep: true });
     const wide = Math.max(trace.cycles, model.cycles), PIECES = 300;
     const real = filled(trace.waves, wide, PIECES), ours = filled(model.waves.map(({ start, end }) => [start, end]), wide, PIECES);
     const places = Array.from({ length: 384 }, () => []);
@@ -114,16 +114,16 @@ export function recording(name, form, code) {
     const off = model.cycles / trace.cycles - 1, percent = `${Math.abs(off * 100).toFixed(0)} %`;
     const most = (list) => Math.round(Math.max(...list)), row = (what, a, b) => h("tr", {}, h("th", { scope: "row", text: what }), h("td", { text: number(a) }), h("td", { text: number(b) }));
     box.append(
-      h("p", { text: t("A thread trace of the third of five equal dispatches: 512 workgroups, waves of 32. Drag either picture. The model was run again under the same conditions (512 workgroups, 938 MHz, data in DRAM), so its cycles differ from those of the bench above.", "五次相同的 dispatch 里第三次的线程跟踪：512 个工作组，波次宽 32。两张图都可以拖动。模型用同样的条件又算了一遍（512 个工作组、938 MHz、数据在内存），所以这里的周期数和上面工作台的不同。") }),
+      h("p", { text: t("A thread trace of the third of five equal dispatches: 512 workgroups, waves of 32. Drag either picture. The model was run again under the same conditions (512 workgroups, 938 MHz, loads from DRAM, stores kept in L2), so its cycles differ from those of the bench above.", "五次相同的 dispatch 里第三次的线程跟踪：512 个工作组，波次宽 32。两张图都可以拖动。模型用同样的条件又算了一遍（512 个工作组、938 MHz、从内存读、写的留在 L2），所以这里的周期数和上面工作台的不同。") }),
       h("div", { class: "dark" }, strip,
-        h("p", { class: "key" }, h("span", {}, h("i", { style: "background:#ffd035" }), t("waves on the GPU, recorded", "GPU 上的波次，录到的")), h("span", {}, h("i", { style: "background:#7f9bff;height:3px;vertical-align:middle" }), t("the model, same clock, data in DRAM", "模型，同样的时钟，数据在内存"))),
+        h("p", { class: "key" }, h("span", {}, h("i", { style: "background:#ffd035" }), t("waves on the GPU, recorded", "GPU 上的波次，录到的")), h("span", {}, h("i", { style: "background:#7f9bff;height:3px;vertical-align:middle" }), t("the model, same clock, loads from DRAM", "模型，同样的时钟，从内存读"))),
         map, say, rows,
         h("p", { class: "key" }, [["valu", t("issuing instructions", "在发指令")], ["unit", t("starting up or queueing", "刚开始，或在排队")], ["memory", t("waiting for data or for stores to finish", "等数据，或等写内存完成")]].map(([kind, words]) => h("span", {}, h("i", { style: `background:${KINDS[kind].colour}` }), words))),
         h("p", { class: "small light", text: t(`WGP ${seen[0]}, SIMD ${seen[1]} (white frame). The hardware records single instructions on one SIMD only, elsewhere just the start and end of each wave. Dark ticks are instructions. Click a row to read them.`, `WGP ${seen[0]}，SIMD ${seen[1]}（白框）。硬件只在一个 SIMD 上录下每条指令，别处只有每个波次的开始和结束。深色小竖线是一条条指令，点一行就能读到。`) })),
       h("div", { class: "scroll" }, h("table", { class: "plain" }, h("thead", {}, h("tr", {}, ["", t("Recorded", "录到的"), t("Model", "模型")].map((text) => h("th", { scope: "col", text })))),
         h("tbody", {}, row(t("Cycles of the dispatch", "整个 dispatch 的周期"), trace.cycles, model.cycles), row(t("Cycles of a typical wave", "一个典型波次的周期"), median(waves.map(({ from, to }) => to - from)), median(model.waves.map(({ start, end }) => end - start))), row(t("Most waves at once", "同时最多几个波次"), most(real), most(ours))))),
       h("p", {}, h("b", { text: off < 0 ? t(`The model is ${percent} too fast. `, `模型快了 ${percent}。`) : t(`The model is ${percent} too slow. `, `模型慢了 ${percent}。`) }),
-        Math.abs(off) <= 0.16 ? t("That is close enough to trust its picture.", "这么近，它画的过程可以信。") : off > 0 ? t("It lets every byte come from DRAM, while in the recording a part was probably still in the caches from the dispatch before.", "它让每个字节都从内存来，而录像里很可能有一部分还留在上一次 dispatch 的缓存里。") : t("Read its times here with care. Random reads bring whole lines of 128 bytes, and the model counts only the bytes that are used.", "这里的时间要小心看。随机读取会搬来整行 128 字节，而模型只算用到的字节。")),
+        Math.abs(off) <= 0.16 ? t("That is close enough to trust its picture.", "这么近，它画的过程可以信。") : t("Read its times here with care. Reads scattered over many cache lines take longer than the model says, and we do not know exactly why yet.", "这里的时间要小心看。分散在很多缓存行上的读取，比模型算的要慢，确切原因我们还不知道。")),
       h("p", { class: "small", text: t(`The clock was held at ${trace.clock_mhz} MHz, about a third of the usual, so memory looks faster in cycles than it normally is. A trace does not say to which workgroup a wave belongs, or which lanes were on. After the last instruction of a wave we assume that it waits for its stores. Mesa 26.3.3, ${"2026-12-27"}.`, `时钟固定在 ${trace.clock_mhz} MHz，约为平时的三分之一，所以按周期算，内存显得比平时快。线程跟踪不记录波次属于哪个工作组，也不记录开着哪些通道。一个波次最后一条指令之后的时间，我们推断是在等写内存完成。Mesa 26.3.3，${"2026-12-27"}。`) + (name === "branch" ? t(" Recorded with an offset of 1024 instead of 65536 in the else. No other instruction differs.", " 录制时 else 里的偏移是 1024，不是 65536，其他指令完全一样。") : "") }));
     new ResizeObserver(draw).observe(strip);
   }
