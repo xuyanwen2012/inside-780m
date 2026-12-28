@@ -48,7 +48,7 @@ function finder() {
   };
   const pick = slider("which", t("gl_GlobalInvocationID.x", "gl_GlobalInvocationID.x"), { min: 0, max: 255, value: 77 }, show);
   show(77);
-  return h("div", { class: "dark" }, pick, groups, words, h("p", { class: "small light", text: t("local_size_x = 64, waves of 32. Click any thread.", "local_size_x = 64，波次宽 32。可以点任意一个线程。") }));
+  return h("div", { class: "dark" }, h("p", { text: t("Which threads belong together? Each small block is one thread. Here a workgroup has 64 (local_size_x = 64), which makes two waves of 32. Pick a thread: it turns white, its wave yellow, the rest of its workgroup dark yellow.", "哪些线程是一伙的？每个小格是一个线程。这里一个工作组有 64 个线程（local_size_x = 64），分成两个 32 宽的波次。选一个线程：它变白，同一个波次的变黄，同一个工作组里其余的变暗黄。") }), pick, groups, words);
 }
 
 /* 3. Two kinds of ALU */
@@ -64,16 +64,24 @@ function alus() {
   const show = (i) => { const [, text, vector, why] = jobs[i];
     box.replaceChildren(code("rdna3", text), h("div", { class: "pair" }, h("div", {}, h("h4", { text: t("Vector unit (VALU)", "向量单元（VALU）") }), lamps(32, () => vector)), h("div", {}, h("h4", { text: t("Scalar unit (SALU)", "标量单元（SALU）") }), lamps(1, () => !vector))), note(h("b", { text: vector ? t("32 results. ", "32 个结果。") : t("1 result. ", "1 个结果。") }), why)); };
   show(0);
-  return h("div", { class: "dark" }, choice(t("Work", "要做的事"), jobs.map(([name], i) => [i, name]), 0, show), box);
+  return h("div", { class: "dark" }, h("p", { text: t("Which unit does the work? Each block is one result that is computed. Pick a piece of a shader and see which side lights up.", "这件事由哪个单元来做？每个小格是算出来的一个结果。选一段 shader 里的代码，看哪一边亮起来。") }), choice(t("Work", "要做的事"), jobs.map(([name], i) => [i, name]), 0, show), box);
 }
 
 /* 4. Registers */
 function registers() {
   const box = h("div", {});
-  const show = (n) => { const { perSimd } = fit({ vgprs: n, lds: 0, local: 32, lanes: 32, groups: 1 });
-    box.replaceChildren(h("div", { class: "file" }, Array.from({ length: perSimd }, (_, i) => h("i", { style: `width:${(n / 1024) * 100}%`, class: i % 2 ? "odd" : "" }, String(i)))), note(h("b", { text: t(`${perSimd} waves fit. `, `放得下 ${perSimd} 个波次。`) }), perSimd === 16 && n < 64 ? t("There are only 16 slots, so the rest of the file stays unused.", "波次位只有 16 个，所以剩下的寄存器用不上。") : perSimd === 16 ? t("Registers and slots run out at the same time.", "寄存器和波次位正好一起用完。") : t("Each register a wave does not need leaves room for others.", "每个波次少用一点寄存器，就能给别的波次腾出地方。"))); };
+  const show = (n) => {
+    const { perSimd } = fit({ vgprs: n, lds: 0, local: 32, lanes: 32, groups: 1 }), left = 1024 - perSimd * n;
+    // The waves that keep the unit busy in the first chapter.
+    const needed = Math.floor((40 + CHIP.wait.L2) / 40), busy = Math.round((perSimd * 4000) / (40 + CHIP.wait.L2));
+    box.replaceChildren(h("div", { class: "file" }, Array.from({ length: perSimd }, (_, i) => h("i", { style: `width:${(n / 1024) * 100}%` }, String(i)))),
+      note(h("b", { text: t(`${perSimd} waves fit. `, `放得下 ${perSimd} 个波次。`) }), left === 0 ? "" : perSimd === 16 ? t(`A SIMD has only 16 slots for waves, so ${left} registers stay unused. `, `一个 SIMD 只有 16 个波次位，所以还有 ${left} 个寄存器用不上。`) : t(`The ${left} registers left are too few for another one. `, `剩下 ${left} 个寄存器，不够再放一个。`),
+        perSimd >= needed ? t(`The example of chapter 1 needs ${needed} waves to keep the unit busy: there are enough.`, `第 1 节的例子要 ${needed} 个波次才能让计算单元不空着：够了。`) : t(`The example of chapter 1 needs ${needed} waves to keep the unit busy. With ${perSimd} it computes only ${busy} % of the time.`, `第 1 节的例子要 ${needed} 个波次才能让计算单元不空着。只有 ${perSimd} 个时，它只有 ${busy} % 的时间在算。`)));
+  };
   show(96);
-  return h("div", { class: "dark" }, slider("file", t("Vector registers per wave", "每个波次的向量寄存器"), { min: 16, max: 256, step: 16, value: 96 }, show), box, h("p", { class: "small light", text: t("The bar is the register file of one SIMD: 1024 registers of 32 × 4 bytes, 128 KiB.", "整条是一个 SIMD 的寄存器堆：1024 个寄存器，每个 32 × 4 字节，共 128 KiB。") }));
+  return h("div", { class: "dark" }, h("p", { text: t("The bar is all the vector registers of one SIMD, 1024 of them. Each block is one wave with its number, as wide as the registers it takes. It keeps them until it ends, also while it waits.", "整条是一个 SIMD 的全部向量寄存器，共 1024 个。每一格是一个波次，写着它的编号，占多少寄存器就有多宽。它一直占到结束，等数据时也不让出来。") }),
+    slider("file", t("Vector registers per wave", "每个波次的向量寄存器"), { min: 16, max: 256, step: 16, value: 96 }, show),
+    h("p", { class: "key" }, [["#ffd035", t("taken by a wave", "被一个波次占着")], ["#3a362e", t("unused", "没用上")]].map(([colour, text]) => h("span", {}, h("i", { style: `background:${colour}` }), text))), box);
 }
 
 /* 5. What a SIMD does in a cycle */
@@ -95,7 +103,7 @@ function cycles() {
     turn = (turn + 1) % 6; draw(sent);
   };
   reset();
-  return h("div", { class: "dark" }, box, words, h("div", { class: "row" }, h("button", { type: "button", class: "main", text: t("Next cycle", "下一个周期"), onclick: next }), h("button", { type: "button", text: t("Again", "重来"), onclick: reset })));
+  return h("div", { class: "dark" }, h("p", { text: t("What can one SIMD send off in one cycle? Each row is a wave with its next instructions, the bright one on the left comes first. What is sent disappears, and the rest moves left. A wave whose first block says waiting has no data yet and is skipped.", "一个 SIMD 在一个周期里能发出哪些指令？每一行是一个波次和它接下来的指令，最左边亮的那条先发。发出去的会消失，后面的往左移。最左边是“在等”的波次还没拿到数据，会被跳过。") }), box, words, h("div", { class: "row" }, h("button", { type: "button", class: "main", text: t("Next cycle", "下一个周期"), onclick: next }), h("button", { type: "button", text: t("Again", "重来"), onclick: reset })));
 }
 
 /* 7. EXEC */
@@ -110,11 +118,11 @@ function mask() {
   };
   const set = (make) => { on = on.map((_, i) => make(i)); draw(); };
   draw();
-  return h("div", { class: "dark" }, box, words, h("div", { class: "row" }, [[t("Mixed", "混在一起"), (i) => i % 3 !== 0], [t("Only one differs", "只有一条不同"), (i) => i !== 9], [t("All agree", "全都一致"), () => true]].map(([text, make]) => h("button", { type: "button", text, onclick: () => set(make) }))), h("p", { class: "small light", text: t("Click a lane to change its condition.", "点一条通道，改变它的条件。") }));
+  return h("div", { class: "dark" }, h("p", { text: t("What does an if cost when the lanes disagree? Each row is one side of the if, each block one of the 32 lanes. Yellow lanes compute, red ones are switched off but the time passes for them too. Click a lane to change its condition.", "各条通道意见不一致时，if 要花多少时间？每一行是 if 的一边，每个小格是 32 条通道里的一条。黄色的在算，红色的关着，但时间照样花掉。点一条通道，可以改变它的条件。") }), box, words, h("div", { class: "row" }, [[t("Mixed", "混在一起"), (i) => i % 3 !== 0], [t("Only one differs", "只有一条不同"), (i) => i !== 9], [t("All agree", "全都一致"), () => true]].map(([text, make]) => h("button", { type: "button", text, onclick: () => set(make) }))));
 }
 
 /* 8. The way to memory */
-const ladder = () => h("div", { class: "dark" }, [[t("Next vector instruction", "下一条向量指令"), CHIP.valuWait, "#ffd035", t("in the wave", "波次自己")], [t("Shared memory", "共享内存"), CHIP.ldsWait, "#3fc9ae", "64 KiB / CU"], ["L0", CHIP.wait.L0, "#cdd8ff", "32 KiB / CU"], ["GL1", CHIP.wait.GL1, "#a9baff", t("256 KiB / 3 WGPs", "256 KiB / 3 个 WGP")], ["L2", CHIP.wait.L2, "#7f9bff", "2 MiB"], [t("DRAM", "内存"), CHIP.wait.DRAM, "#ff8f5a", t("shared with the CPU", "和 CPU 共用")]]
+const ladder = () => h("div", { class: "dark" }, h("p", { text: t("How long until a value can be used? The longer the bar, the longer the wait after asking. From top to bottom the data are farther away.", "从要一个数到能用它，要等多久？横条越长，等得越久。从上到下，数据离得越来越远。") }), [[t("Next vector instruction", "下一条向量指令"), CHIP.valuWait, "#ffd035", t("in the wave", "波次自己")], [t("Shared memory", "共享内存"), CHIP.ldsWait, "#3fc9ae", "64 KiB / CU"], ["L0", CHIP.wait.L0, "#cdd8ff", "32 KiB / CU"], ["GL1", CHIP.wait.GL1, "#a9baff", t("256 KiB / 3 WGPs", "256 KiB / 3 个 WGP")], ["L2", CHIP.wait.L2, "#7f9bff", "2 MiB"], [t("DRAM", "内存"), CHIP.wait.DRAM, "#ff8f5a", t("shared with the CPU", "和 CPU 共用")]]
   .map(([name, wait, tone, size]) => h("div", { class: "bar" }, h("span", {}, name, h("small", { text: size })), h("div", {}, h("i", { style: `width:${(wait / CHIP.wait.DRAM) * 100}%;background:${tone}` })), h("b", { text: t(`${wait} cycles`, `${wait} 个周期`) }))));
 
 /* 9. Banks */
@@ -127,7 +135,7 @@ function banks() {
     words.replaceChildren(h("b", { text: worst === 1 ? t("1 cycle. ", "1 个周期。") : t(`${worst} cycles. `, `${worst} 个周期。`) }), worst === 1 ? t("Each of the 32 banks gives one number, all at once.", "32 个存储体各给一个数，一次给完。") : t(`Banks asked: ${used} of 32. Each has to give ${worst} numbers, one after another.`, `32 个存储体只用到 ${used} 个，每个要一个接一个地给 ${worst} 个数。`));
   };
   draw(4);
-  return h("div", { class: "dark" }, choice(t("Neighbouring lanes read", "相邻的通道隔多远读"), [[4, t("4 bytes apart", "4 字节")], [8, t("8 bytes", "8 字节")], [32, t("32 bytes", "32 字节")], [128, t("128 bytes", "128 字节")], [132, t("132 bytes", "132 字节")]], 4, draw), box, words);
+  return h("div", { class: "dark" }, h("p", { text: t("How long does it take to give all 32 lanes their number? Each column is one of the 32 banks, and its height says how many lanes want a number from it. A bank gives one per cycle, so the highest column decides.", "给 32 条通道各拿一个数，要多久？每一列是 32 个存储体里的一个，高度是有几条通道找它要数。一个存储体每个周期只给一个，所以由最高的那一列决定。") }), choice(t("Neighbouring lanes read", "相邻的通道隔多远读"), [[4, t("4 bytes apart", "4 字节")], [8, t("8 bytes", "8 字节")], [32, t("32 bytes", "32 字节")], [128, t("128 bytes", "128 字节")], [132, t("132 bytes", "132 字节")]], 4, draw), box, words);
 }
 
 const table = (head, rows) => h("div", { class: "scroll" }, h("table", { class: "plain" }, h("thead", {}, h("tr", {}, head.map((text) => h("th", { scope: "col", text })))), h("tbody", {}, rows.map(([first, ...rest]) => h("tr", {}, h("th", { scope: "row", text: first }), rest.map((text) => h("td", { text })))))));
