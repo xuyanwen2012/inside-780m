@@ -24,11 +24,11 @@ function simd(wgp, cu, n, x, y) {
   const id = `${wgp}-${cu}-${n}`, slots = [], lanes = [];
   for (let i = 0; i < 16; ++i) slots.push(box(x + 4 + (i % 4) * 11, y + 26 + Math.floor(i / 4) * 9, 9, 7, "slot", 1.5));
   for (let i = 0; i < 32; ++i) lanes.push(box(x + 4 + (i % 8) * 5.4, y + 92 + Math.floor(i / 8) * 8, 4.2, 6, "lane", 1));
-  return part(`simd-${id}`, "simd", `SIMD ${n}`, [x - 60, y - 8, 172, 172],
+  return part(`simd-${id}`, "simd", `SIMD ${n}`, [x - 60, y - 17, 172, 181],
     box(x, y, 50, 150, "body"), label(x + 25, y + 11, `SIMD ${n}`, 8, "strong"),
-    part(`slots-${id}`, "slots", t("Wave slots", "波次位"), [x - 60, y - 8, 172, 172], box(x + 2, y + 15, 46, 48, "hit"), label(x + 25, y + 22, t("16 wave slots", "16 个波次位"), 5, "fine"), slots),
+    part(`slots-${id}`, "slots", t("Wave slots", "波次位"), [x - 60, y - 17, 172, 181], box(x + 2, y + 15, 46, 48, "hit"), label(x + 25, y + 22, t("16 wave slots", "16 个波次位"), 5, "fine"), slots),
     box(x + 4, y + 67, 42, 9, "registers", 1.5), label(x + 25, y + 73.5, t("1024 registers", "1024 个寄存器"), 4.6, "fine dark"),
-    part(`lanes-${id}`, "lanes", t("Vector unit", "向量单元"), [x - 60, y - 8, 172, 172], box(x + 2, y + 80, 46, 46, "hit"), label(x + 25, y + 88, t("32 lanes", "32 条通道"), 5, "fine"), lanes),
+    part(`lanes-${id}`, "lanes", t("Vector unit", "向量单元"), [x - 60, y - 17, 172, 181], box(x + 2, y + 80, 46, 46, "hit"), label(x + 25, y + 88, t("32 lanes", "32 条通道"), 5, "fine"), lanes),
     box(x + 4, y + 130, 42, 14, "scalar", 1.5), label(x + 25, y + 139, t("scalar unit", "标量单元"), 5, "fine dark"));
 }
 
