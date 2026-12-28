@@ -27,7 +27,7 @@ function bargain() {
       : busy < 1 ? t(`Each wave still waits ${wait} cycles, no less than before. But now others compute in the meantime.`, `每个波次还是要等 ${wait} 个周期，一点没有变短。但它等的时候，别的波次在算。`) : t(`There are no gaps left. The data of a wave is back after ${wait} cycles, but the unit is still busy with the others, so it queues for another ${round - compute - wait}. More waves do not make it faster.`, `已经没有空当了。一个波次的数据 ${wait} 个周期就回来了，但计算单元还在算别人的，它要再排 ${round - compute - wait} 个周期的队。再加波次不会更快。`));
   };
   draw(1);
-  return h("div", { class: "dark" }, h("p", { text: t(`Every wave repeats the same loop: ask for a value, wait for it, compute with it. Waiting for the L2 cache takes ${wait} cycles, measured on this GPU. Computing takes ${compute} here, about ${compute} instructions, which is only an example. The picture starts when the first value of wave 0 has just arrived.`, `每个波次都在重复同一个循环：要一个数据，等它到，用它来算。等 L2 缓存要 ${wait} 个周期，这是在这块 GPU 上测的。算要 ${compute} 个周期，大约 ${compute} 条指令，这个数只是举例。图从波次 0 的第一个数据刚到时开始画。`) }),
+  return h("div", { class: "dark" }, h("p", { text: t(`A wave is 32 threads that run together. It repeats: wait for data, ${wait} cycles from the L2 cache, then compute with it, here for ${compute} cycles. The picture starts when the first data of wave 0 have just arrived.`, `一个波次是一起跑的 32 个线程。它不断重复：等数据，从 L2 缓存拿要 ${wait} 个周期；再用它来算，这里假设算 ${compute} 个周期。图从波次 0 的第一份数据刚到时开始画。`) }),
     slider("turns", t("Waves that share one compute unit", "几个波次共用一个计算单元"), { min: 1, max: 12, value: 1 }, draw),
     h("p", { class: "key" }, [["#ffd035", t(`computing, ${compute} cycles`, `在算，${compute} 个周期`)], ["#34457f", t(`waiting for the next value, ${wait} cycles`, `在等下一个数据，${wait} 个周期`)], ["#77714f", t("data is back, queueing", "数据到了，在排队")], ["#262420", t("the unit has nothing to do", "计算单元空着")]].map(([colour, text]) => h("span", {}, h("i", { style: `background:${colour}` }), text)), h("span", { text: t("Time runs from left to right", "从左到右是时间") })),
     rows, words);
@@ -64,7 +64,7 @@ function alus() {
   const show = (i) => { const [, text, vector, why] = jobs[i];
     box.replaceChildren(code("rdna3", text), h("div", { class: "pair" }, h("div", {}, h("h4", { text: t("Vector unit (VALU)", "向量单元（VALU）") }), lamps(32, () => vector)), h("div", {}, h("h4", { text: t("Scalar unit (SALU)", "标量单元（SALU）") }), lamps(1, () => !vector))), note(h("b", { text: vector ? t("32 results. ", "32 个结果。") : t("1 result. ", "1 个结果。") }), why)); };
   show(0);
-  return h("div", { class: "dark" }, h("p", { text: t("Which unit does the work? Each block is one result that is computed. Pick a piece of a shader and see which side lights up.", "这件事由哪个单元来做？每个小格是算出来的一个结果。选一段 shader 里的代码，看哪一边亮起来。") }), choice(t("Work", "要做的事"), jobs.map(([name], i) => [i, name]), 0, show), box);
+  return h("div", { class: "dark" }, h("p", { text: t("Each block is one result that is computed. Pick a piece of a shader and see which side lights up.", "每个小格是算出来的一个结果。选一段 shader 里的代码，看哪一边亮起来。") }), choice(t("Work", "要做的事"), jobs.map(([name], i) => [i, name]), 0, show), box);
 }
 
 /* 4. Registers */
@@ -79,7 +79,7 @@ function registers() {
         perSimd >= needed ? t(`The example of chapter 1 needs ${needed} waves to keep the unit busy: there are enough.`, `第 1 节的例子要 ${needed} 个波次才能让计算单元不空着：够了。`) : t(`The example of chapter 1 needs ${needed} waves to keep the unit busy. With ${perSimd} it computes only ${busy} % of the time.`, `第 1 节的例子要 ${needed} 个波次才能让计算单元不空着。只有 ${perSimd} 个时，它只有 ${busy} % 的时间在算。`)));
   };
   show(96);
-  return h("div", { class: "dark" }, h("p", { text: t("The bar is all the vector registers of one SIMD, 1024 of them. Each block is one wave with its number, as wide as the registers it takes. It keeps them until it ends, also while it waits.", "整条是一个 SIMD 的全部向量寄存器，共 1024 个。每一格是一个波次，写着它的编号，占多少寄存器就有多宽。它一直占到结束，等数据时也不让出来。") }),
+  return h("div", { class: "dark" }, h("p", { text: t("The bar is all the vector registers of one SIMD, 1024 of them. Each block is one wave with its number, as wide as the registers it takes. ", "整条是一个 SIMD 的全部向量寄存器，共 1024 个。每一格是一个波次，写着它的编号，占多少寄存器就有多宽。") }),
     slider("file", t("Vector registers per wave", "每个波次的向量寄存器"), { min: 16, max: 256, step: 16, value: 96 }, show),
     h("p", { class: "key" }, [["#ffd035", t("taken by a wave", "被一个波次占着")], ["#3a362e", t("unused", "没用上")]].map(([colour, text]) => h("span", {}, h("i", { style: `background:${colour}` }), text))), box);
 }
@@ -133,7 +133,7 @@ function cycles() {
   }
   reset();
   const step = (en, zh) => h("h4", { text: t(en, zh) });
-  return h("div", { class: "dark" }, h("p", { text: t("A SIMD has three units that waves share. In each cycle a unit takes one instruction, from one wave. Press the button and follow where the framed instructions go.", "一个 SIMD 有三种单元，由波次共用。每个周期，每种单元只收一条指令，来自一个波次。按按钮，看带白框的指令飞到哪里。") }),
+  return h("div", { class: "dark" }, h("p", { text: t("Each unit takes one instruction per cycle. Press the button and follow where the framed instructions go.", "每种单元每个周期只收一条指令。按按钮，看带白框的指令飞到哪里。") }),
     step("Waves, with the instructions they still have to do", "波次，和它们还没发的指令"), box,
     h("div", { class: "row" }, press), step("Units, with the number of the wave they worked for", "单元，格子里是它为哪个波次干活"), units, words,
     h("p", { class: "small light", text: t(`After a load the wave waits for its data. Here that takes ${AWAY} cycles, in reality hundreds.`, `发出读内存以后，波次要等数据回来。这里只画 ${AWAY} 个周期，实际是几百个。`) }));
@@ -151,7 +151,7 @@ function mask() {
   };
   const set = (make) => { on = on.map((_, i) => make(i)); draw(); };
   draw();
-  return h("div", { class: "dark" }, h("p", { text: t("What does an if cost when the lanes disagree? Each row is one side of the if, each block one of the 32 lanes. Yellow lanes compute, red ones are switched off but the time passes for them too. Click a lane to change its condition.", "各条通道意见不一致时，if 要花多少时间？每一行是 if 的一边，每个小格是 32 条通道里的一条。黄色的在算，红色的关着，但时间照样花掉。点一条通道，可以改变它的条件。") }), box, words, h("div", { class: "row" }, [[t("Mixed", "混在一起"), (i) => i % 3 !== 0], [t("Only one differs", "只有一条不同"), (i) => i !== 9], [t("All agree", "全都一致"), () => true]].map(([text, make]) => h("button", { type: "button", text, onclick: () => set(make) }))));
+  return h("div", { class: "dark" }, h("p", { text: t("Each row is one side of the if, each block one of the 32 lanes. Yellow lanes compute, red ones are switched off but the time passes for them too. Click a lane to change its condition.", "每一行是 if 的一边，每个小格是 32 条通道里的一条。黄色的在算，红色的关着，但时间照样花掉。点一条通道，可以改变它的条件。") }), box, words, h("div", { class: "row" }, [[t("Mixed", "混在一起"), (i) => i % 3 !== 0], [t("Only one differs", "只有一条不同"), (i) => i !== 9], [t("All agree", "全都一致"), () => true]].map(([text, make]) => h("button", { type: "button", text, onclick: () => set(make) }))));
 }
 
 /* 8. The way to memory */
@@ -172,70 +172,85 @@ function banks() {
     words.replaceChildren(h("b", { text: worst === 1 ? t("1 cycle. ", "1 个周期。") : t(`${worst} cycles. `, `${worst} 个周期。`) }), worst === 1 ? t("Every thread asks another bank, so all get their number at once.", "每个线程找的存储体都不同，所以大家同时拿到。") : used === 1 ? t("All 32 threads ask bank 0 and get their numbers one after another. The other 31 banks have nothing to do.", "32 个线程都找 0 号存储体，只能一个一个地拿。其他 31 个没有事做。") : t(`Only ${used} banks are asked, each by ${worst} threads that have to queue.`, `只有 ${used} 个存储体有人找，每个有 ${worst} 个线程在排队。`));
   };
   draw(1);
-  return h("div", { class: "dark" }, h("p", { text: t("How long do 32 threads need to read shared memory? It consists of 32 banks, and each gives one number per cycle. The numbers are dealt out in turn: a[0] is in bank 0, a[1] in bank 1, a[31] in bank 31, and a[32] in bank 0 again. A yellow block is a thread that gets its number.", "32 个线程读一次共享内存，要多久？它由 32 个存储体组成，每个存储体每个周期只给一个数。数是轮流放的：a[0] 在 0 号，a[1] 在 1 号，a[31] 在 31 号，a[32] 又回到 0 号。黄色的格子是拿到数的线程。") }),
+  return h("div", { class: "dark" }, h("p", { text: t("Think of 32 drawers, called banks. Each gives one number per cycle. a[0] is in drawer 0, a[1] in drawer 1, and a[32] in drawer 0 again. A yellow block is a thread that gets its number. Fewer rows are better.", "想成 32 个抽屉，正式名字叫存储体。每个抽屉每个周期只给一个数。a[0] 在 0 号，a[1] 在 1 号，a[32] 又回到 0 号。黄色的格子是拿到数的线程，行数越少越好。") }),
     choice(t("Thread i reads", "线程 i 读"), [1, 2, 8, 32, 33].map((step) => [step, step === 1 ? "a[i]" : `a[${step} * i]`]), 1, draw), box, words);
 }
 
 const table = (head, rows) => h("div", { class: "scroll" }, h("table", { class: "plain" }, h("thead", {}, h("tr", {}, head.map((text) => h("th", { scope: "col", text })))), h("tbody", {}, rows.map(([first, ...rest]) => h("tr", {}, h("th", { scope: "row", text: first }), rest.map((text) => h("td", { text })))))));
 
+// [id, title, the one thing to remember, what a CPU core does instead, figure]. The first part is the thread to follow, the rest can wait.
 const chapters = () => [
   ["bargain", t("Why a GPU looks the way it does", "GPU 为什么长成这样"),
-    t("Data from memory takes hundreds of cycles to arrive. A CPU tries to spare its one thread that wait: with large caches, branch prediction and out-of-order execution.", "从内存拿数据要等几百个周期。CPU 想办法让手上这个线程少等：用大缓存、分支预测、乱序执行。"),
-    t("A GPU does not make the wait shorter. While some threads wait, others compute. For that it keeps many threads on the chip, in bundles of 32 that are called waves.", "GPU 不缩短等待。一些线程在等的时候，换另一些来算。为此它在芯片上同时放着很多线程，每 32 个捆在一起，叫一个波次。"), bargain],
+    t("Data takes hundreds of cycles to arrive. A GPU does not make the wait shorter. It lets others compute in the meantime.", "拿数据要等几百个周期。GPU 不缩短等待，而是让别人在这段时间里计算。"),
+    t("makes the wait itself shorter, with large caches, branch prediction and out-of-order execution.", "想办法让等待变短：大缓存、分支预测、乱序执行。"),
+    bargain],
   ["words", t("Thread, wave, lane, workgroup", "线程、波次、通道、工作组"),
-    t("A thread has its own program counter and is scheduled alone. SIMD is something the thread does with special instructions such as AVX.", "一个线程有自己的程序计数器，单独被调度。SIMD 是线程用 AVX 之类的特殊指令做的事。"),
-    t("You write a program for one thread. The hardware ties 32 of them into a wave with one program counter, so the SIMD is there without your writing it.", "你写的是一个线程的程序。硬件把 32 个线程捆成一个波次，共用一个程序计数器。所以不用你写，它就是 SIMD。"), finder],
+    t("You write the program of one thread. The hardware ties 32 of them together (64 is possible too) and runs them as one wave.", "你写的是一个线程的程序。硬件把 32 个线程捆在一起跑（也可以是 64 个），叫一个波次。"),
+    t("runs each thread on its own.", "每个线程单独跑。"),
+    finder],
   ["alus", t("Two kinds of ALU: vector and scalar", "两种 ALU：向量和标量"),
-    t("A core has integer ALUs for ordinary work and vector units that you have to use on purpose. Most code is scalar.", "一个核里有做普通运算的整数 ALU，也有要特意去用的向量单元。大部分代码是标量的。"),
-    t("It is the other way round: the vector unit does the ordinary work, and the scalar unit helps with whatever is the same for all lanes. You do not choose, the compiler finds out what is the same.", "正好反过来：普通运算由向量单元做，标量单元只负责所有通道都一样的东西。不用你选，编译器会找出哪些是一样的。"), alus],
-  ["registers", t("Registers: more of them than L2 cache", "寄存器：比 L2 缓存还多"),
-    t("Few registers in the instruction set, renamed to a few hundred behind the scenes. When threads switch, the operating system saves them to memory.", "指令集里寄存器很少，背后靠重命名变成几百个。切换线程时，操作系统要把它们存进内存。"),
-    t("3 MiB of vector registers, more than L2. They are divided among the waves when these start, and nothing is ever saved. So a shader that uses many registers lets fewer waves in.", "向量寄存器有 3 MiB，比 L2 还大。波次一开始就分好，之后从不保存。所以 shader 用的寄存器越多，放得下的波次就越少。"), registers],
-  ["cycle", t("One cycle of a SIMD", "一个 SIMD 的一个周期"),
-    t("Takes several instructions from the same thread in each cycle, if it can prove that they do not depend on each other.", "每个周期从同一个线程里取出好几条指令，前提是它能证明这些指令互不依赖。"),
-    t("Takes at most one instruction from each wave, but several in all: one vector, one scalar, one load, each from a different wave. A wave that cannot go on is simply skipped.", "每个波次每个周期最多出一条，但加起来有好几条：一条向量、一条标量、一条读内存，各来自不同的波次。走不了的波次直接跳过。"), cycles],
-  ["waits", t("Who takes care of dependencies", "依赖由谁来管"),
-    t("The hardware. It looks at a window of hundreds of instructions, reorders them and guesses branches.", "硬件。它盯着几百条指令的窗口，重新排序，还猜分支往哪走。"),
-    t("Mostly the compiler. Instructions of a wave run in order, no branch is predicted, and before the result of a load is used there is an s_waitcnt. Loads themselves do not stop the wave: send them early and wait once.", "主要是编译器。一个波次的指令按顺序执行，不预测分支，要用读取的结果之前会有一条 s_waitcnt。读取本身不会停住波次：早点发出去，只等一次。"),
-    () => h("div", { class: "dark" }, code("rdna3", "buffer_load_b32 v1, v0, s[8:11], 0 offen", "buffer_load_b32 v2, v0, s[12:15], 0 offen", "s_waitcnt vmcnt(0)", "v_fmac_f32_e32 v2, s3, v1"), note(t("Two loads leave in two cycles. Then the wave stops at s_waitcnt until both are back, and only then multiplies and adds.", "两条读取在两个周期里发出去。然后波次停在 s_waitcnt，两个都回来了才做乘加。")))],
-  ["exec", t("Branches: EXEC instead of prediction", "分支：用 EXEC，不做预测"),
-    t("Each thread jumps where it wants. A wrong guess costs some cycles, a right one nearly nothing.", "每个线程想往哪跳就往哪跳。猜错了赔一些周期，猜对了几乎不花钱。"),
-    t("32 lanes share a program counter and cannot part. If they disagree, the wave walks through both sides, and a mask called EXEC says who takes part.", "32 条通道共用一个程序计数器，分不开。意见不一致时，波次把两边都走一遍，由掩码 EXEC 决定谁参加。"), mask],
+    t("What differs from thread to thread goes to the vector unit, 32 results at once. What is the same for all goes to the scalar unit, once. The compiler decides.", "每个线程不一样的值，由向量单元一次算 32 个。大家都一样的值，由标量单元算一次。由编译器决定。"),
+    t("computes one value at a time, unless you ask for AVX.", "平时一次算一个数，除非你特意用 AVX。"),
+    alus],
+  ["registers", t("Registers decide how many waves fit", "寄存器决定放得下几个波次"),
+    t("A register holds values, it does not compute. A vector register has room for 32 numbers, one for each thread. A wave takes as many registers as the shader needs at its most crowded moment.", "寄存器只存数，不会算。一个向量寄存器存 32 个数，每个线程一个。shader 最挤的那一刻要几个，波次就从头到尾占几个。"),
+    t("saves the registers to memory when it changes threads. A GPU never does, so changing waves costs nothing.", "换线程时要把寄存器存进内存。GPU 从不这样做，所以换波次不花时间。"),
+    registers],
+  ["cycle", t("Who computes in this cycle", "这个周期轮到谁算"),
+    t("The compiler decides which unit an instruction needs. The hardware decides in every cycle which wave may send its next one.", "一条指令去哪种单元，编译时就定了。每个周期轮到哪个波次，由硬件来选。"),
+    t("takes several instructions per cycle from the same thread.", "每个周期从同一个线程里取出好几条指令。"),
+    cycles],
+  ["waits", t("Where a wave stops and waits", "波次在哪里停下来等"),
+    t("A load does not stop the wave. The compiler puts an s_waitcnt in front of the first instruction that needs the data, and there it stops.", "读取本身不会让波次停下。编译器在第一条要用数据的指令前面放一条 s_waitcnt，波次停在那里。"),
+    t("finds out by itself which instructions have to wait.", "由硬件自己找出哪些指令要等。"),
+    () => h("div", { class: "dark" }, code("rdna3", "buffer_load_b32 v1, v0, s[8:11], 0 offen", "buffer_load_b32 v2, v0, s[12:15], 0 offen", "s_waitcnt vmcnt(0)", "v_fmac_f32_e32 v2, s3, v1"), note(t("Two loads leave one right after the other. The wave stops at s_waitcnt until both are back, then it multiplies and adds. Two loads, but only one wait.", "两条读取紧挨着发出去。波次停在 s_waitcnt，两个都回来了才做乘加。读了两次，只等一次。")))],
   ["memory", t("Caches: for bandwidth, not for speed", "缓存：为了省带宽，不是为了快"),
-    t("L1 answers within a few cycles, and the core counts on it. The caches of all cores are kept coherent by hardware.", "L1 几个周期就有回答，整个核都指望它。各个核的缓存由硬件保持一致。"),
-    t("Even the nearest cache takes 98 cycles. It is there so that DRAM has to deliver less. The L0 caches do not know about each other: what another group wrote is visible only if you ask for it.", "最近的缓存也要 98 个周期。它的用处是让内存少送一些数据。各个 L0 互不相知：别的组写的东西，要明确要求才看得见。"), ladder],
-  ["lds", t("Shared memory: a scratchpad with 32 doors", "共享内存：有 32 扇门的暂存器"),
-    t("Has nothing like it. Threads share data through the coherent caches.", "没有对应的东西。线程之间靠一致的缓存共享数据。"),
-    t("A small memory inside each CU that belongs to a workgroup while it runs. It is as wide as a wave: 32 banks give 32 numbers per cycle, if the lanes ask different banks.", "每个 CU 里的一小块内存，工作组运行期间归它用。它和波次一样宽：32 个存储体每个周期给 32 个数，前提是各条通道找的是不同的存储体。"), banks],
+    t("What was read once stays in the caches for a while, and the hardware takes care of that. Even the nearest one is slow, but what it holds need not come from DRAM again.", "读过的数据会在缓存里留一阵，这由硬件自动管。最近的缓存也不快，但它里面有的，就不用再从内存搬一次。"),
+    t("has an L1 that answers within a few cycles.", "L1 几个周期就有回答。"),
+    ladder],
+  ["exec", t("Branches: both sides cost time", "分支：两边都要花时间"),
+    t("The 32 lanes of a wave cannot part. If they disagree at an if, the wave goes through both sides, and those who do not take part are switched off.", "一个波次的 32 条通道不能分开走。在 if 处意见不一致，波次就把两边都走一遍，不参加的通道先关掉。"),
+    t("lets each thread jump where it wants, and guesses the way in advance.", "让每个线程各走各的，还会提前猜往哪走。"),
+    mask],
+  ["lds", t("Shared memory: read neighbours", "共享内存：挨着读最快"),
+    t("You fill shared memory yourself, for the threads of one workgroup. It is fastest when neighbouring threads read neighbouring numbers.", "共享内存由你自己放数据进去，给同一个工作组用。相邻的线程读相邻的数，就是最快的。"),
+    t("has nothing like it.", "没有对应的东西。"),
+    banks],
   ["tree", t("How it is put together", "怎样拼在一起"),
-    t("The Ryzen on the same chip has 8 cores with 16 threads.", "同一颗芯片上的 Ryzen 有 8 个核、16 个线程。"),
-    t("6 WGPs, each with 2 CUs, each with 2 SIMDs, each with 32 lanes and 16 wave slots. That makes 768 lanes and room for 384 waves.", "6 个 WGP，每个有 2 个 CU，每个 CU 有 2 个 SIMD，每个 SIMD 有 32 条通道和 16 个波次位。一共 768 条通道，放得下 384 个波次。"),
+    t("6 WGPs × 2 CUs × 2 SIMDs × 32 lanes = 768 lanes. With 16 slots on each SIMD there is room for 384 waves.", "6 个 WGP × 2 个 CU × 2 个 SIMD × 32 条通道 = 768 条通道。每个 SIMD 有 16 个波次位，一共放得下 384 个波次。"),
+    t("runs 2 threads. The Ryzen on the same chip has 8 of these cores.", "跑 2 个线程。同一颗芯片上的 Ryzen 有 8 个这样的核。"),
     () => table([t("AMD says", "AMD 的叫法"), t("NVIDIA says", "NVIDIA 的叫法"), t("Vulkan says", "Vulkan 的叫法"), t("Think of", "可以想成")], [
       ["WGP", "SM (streaming multiprocessor)", "–", t("a pair of cores with a scratchpad", "一对核，带一块暂存器")], ["CU", t("half an SM", "半个 SM"), "–", t("a core", "一个核")], ["SIMD", t("sub-core, partition", "sub-core，分区"), "–", t("a very wide vector unit with 16-way hyper-threading", "很宽的向量单元，带 16 路超线程")],
       [t("wave", "wave（波次）"), "warp", "subgroup", t("a hardware thread", "一个硬件线程")], [t("lane", "lane（通道）"), t("CUDA core, lane", "CUDA core，lane"), "subgroup invocation", t("one element of a vector register", "向量寄存器里的一个元素")], [t("workgroup", "workgroup（工作组）"), "thread block", "workgroup", t("threads that share a scratchpad", "共用一块暂存器的线程")],
       ["LDS", "shared memory", "shared", t("a scratchpad", "暂存器")], ["VGPR / SGPR", "register / uniform register", "–", t("vector / scalar register", "向量寄存器 / 标量寄存器")]])],
   ["dispatcher", t("Who hands out the work", "活由谁来分"),
-    t("The operating system decides which thread runs on which core, and may move it.", "操作系统决定哪个线程在哪个核上跑，还可以搬走。"),
-    t("Hardware. The command processor reads your commands, the dispatcher places whole workgroups wherever there is room. A wave stays in its slot until it ends: no time slices, no moving. Between two dispatches you say with a barrier what has to be finished.", "硬件。命令处理器读你的命令，派发器哪里有空就把整个工作组放到哪里。波次在自己的位置上待到结束：没有时间片，也不搬家。两个 dispatch 之间，由你用 barrier 说明什么必须先做完。"),
+    t("The dispatcher puts whole workgroups wherever there is room. A wave stays in its place until it ends.", "派发器哪里有空，就把整个工作组放到哪里。波次在自己的位置上一直待到结束。"),
+    t("gets its threads from the operating system, which may move them at any time.", "由操作系统分给它线程，随时还可以搬走。"),
     () => h("p", {}, h("a", { class: "main", href: "#labs/room", text: t("See what fits at once", "去看一次放得下多少") }))],
-  ["special", t("Three shortcuts of the vector unit", "向量单元的三条捷径"),
-    t("Has separate units for division, for vectors and, on newer chips, for matrices.", "除法、向量各有单元，较新的芯片还有矩阵单元。"),
-    t("The same 32 lanes do nearly everything, with three special cases.", "几乎所有事都由同样的 32 条通道来做，但有三个特例。"),
+  ["special", t("Three special cases of the vector unit", "向量单元的三个特例"),
+    t("An ordinary vector instruction takes the unit for one cycle. These three are different.", "一条普通的向量指令占单元一个周期。这三种不一样。"),
+    t("has separate units for division, vectors and, on newer chips, matrices.", "除法、向量各有单元，较新的芯片还有矩阵单元。"),
     () => table([t("What", "是什么"), t("How fast", "多快"), t("Good to know", "要知道的")], [
       [t("Dual issue, v_dual_…", "双发射，v_dual_…"), t("2 instructions per cycle", "每周期 2 条"), t("Only in waves of 32, and only for pairs the compiler finds.", "只有 32 宽的波次可以，要编译器配得出对。")],
       [t("Special functions: sqrt, sin, 1/x", "特殊函数：sqrt、sin、1/x"), t("4 cycles for 32 lanes", "32 条通道要 4 个周期"), t("Their unit has only 8 lanes.", "它们的单元只有 8 条通道。")],
       [t("Matrix multiply, v_wmma_…", "矩阵乘，v_wmma_…"), t("4096 multiply-adds in 34 cycles", "34 个周期做 4096 次乘加"), t("120 per cycle, against 32 for ordinary multiply-adds. In Vulkan: cooperative matrices.", "平均每周期 120 次，普通乘加是 32 次。在 Vulkan 里叫 cooperative matrix。")]])],
 ];
+const MAIN = 7;
 
 export function drawBasics() {
   const all = chapters();
+  const list = (from, to) => h("ol", { start: from + 1 }, all.slice(from, to).map(([id, title]) => h("li", {}, h("a", { href: `#basics/${id}`, text: title }))));
+  const chapter = ([id, title, gist, cpu, figure], i) => {
+    const terms = TERMS.filter(([where]) => where === id);
+    return h("section", { class: "chapter", id: `basics-${id}` }, h("h2", {}, h("span", { text: i + 1 }), title), h("p", { class: "gist", text: gist }), h("p", { class: "cpu" }, h("b", { text: t("A CPU core ", "CPU 的一个核：") }), cpu), figure(),
+      terms.length ? h("details", { class: "terms" }, h("summary", { text: t("Words: ", "词汇：") + terms.map(([, en, zh]) => t(en, zh)).join(t(", ", "、")) }), h("dl", {}, terms.map(([, en, zh, , enText, zhText]) => h("div", {}, h("dt", { text: t(en, zh) }), h("dd", { text: t(enText, zhText) }))))) : "");
+  };
+  const main = t("The main thread", "主线"), later = t("Details for later", "细节，以后再看");
   $("basics-here").replaceChildren(
     h("h1", { text: t("The parts of a GPU, if you know a CPU", "懂 CPU 的人，怎样看懂 GPU 的部件") }),
-    h("p", { class: "lead", text: t("You know ALUs, registers, caches and hyper-threading. A GPU has all of them, but different in size, number and purpose.", "ALU、寄存器、缓存、超线程，你都学过。GPU 里全都有，只是大小、数量和用处不一样。") }),
-    h("nav", { class: "contents", "aria-label": t("Chapters", "小节") }, h("ol", {}, all.map(([id, title]) => h("li", {}, h("a", { href: `#basics/${id}`, text: title }))))),
-    ...all.map(([id, title, cpu, gpu, figure], i) => h("section", { class: "chapter", id: `basics-${id}` }, h("h2", {}, h("span", { text: i + 1 }), title),
-      h("div", { class: "versus" }, h("div", {}, h("h3", { text: t("A CPU core", "CPU 的一个核") }), h("p", { text: cpu })), h("div", { class: "gpu" }, h("h3", { text: t("This GPU", "这块 GPU") }), h("p", { text: gpu }))), figure(),
-      h("dl", { class: "terms" }, TERMS.filter(([where]) => where === id).map(([, en, zh, , enText, zhText]) => h("div", {}, h("dt", { text: t(en, zh) }), h("dd", { text: t(enText, zhText) })))))),
+    h("p", { class: "lead", text: t("Waiting for data takes long, so a GPU keeps many waves at hand. Registers decide how many fit, and the hardware picks one in every cycle.", "等数据很久，所以 GPU 手上放着很多波次。放得下几个，看寄存器。每个周期轮到谁，由硬件来选。") }),
+    h("nav", { class: "contents", "aria-label": t("Chapters", "小节") }, h("div", {}, h("h3", { text: main }), list(0, MAIN)), h("div", {}, h("h3", { text: later }), list(MAIN))),
+    ...all.slice(0, MAIN).map(chapter), h("h2", { class: "part", text: later }), ...all.slice(MAIN).map((one, i) => chapter(one, i + MAIN)),
     h("section", { class: "chapter" }, h("h2", { text: t("Now watch it all at work", "现在看它们一起干活") }), h("p", { text: t("The best next step is to watch a shader run: 512 workgroups on the whole GPU, down to the number in each lane.", "下一步最值得看的是一个 shader 的运行：512 个工作组跑在整块 GPU 上，一直看到每条通道里的数。") }),
       h("div", { class: "row" }, h("a", { class: "main", href: "#execute/escape", text: t("Watch lanes go out one by one", "看通道一条一条灭掉") }), h("a", { class: "main plainer", href: "#chip", text: t("Look at the chip", "去看芯片") }), h("a", { class: "main plainer", href: "#quiz", text: t("Test yourself", "做测验") }))));
 }
