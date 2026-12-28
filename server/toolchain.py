@@ -46,8 +46,14 @@ def build(name: str) -> Path:
     source, program = HERE / f"{name}.cpp", BUILD / name
     if not program.exists() or program.stat().st_mtime < source.stat().st_mtime:
         BUILD.mkdir(parents=True, exist_ok=True)
-        subprocess.run(["g++", "-std=c++20", "-O2", "-Wall", "-o", program, source, "-l:libvulkan.so.1"], check=True)
+        subprocess.run(["g++", "-std=c++20", "-O2", "-Wall", "-o", program, source, "-l:libvulkan.so.1"], check=True, timeout=120)
     return program
+
+
+def bare(glsl: str) -> str:
+    """The source as the compiler reads it: lines joined at a backslash, and without comments."""
+    joined = re.sub(r"\\[ \t]*(\r\n|\n|\r)", "", glsl)
+    return re.sub(r"//[^\n\r]*|/\*.*?\*/", " ", joined, flags=re.DOTALL)
 
 
 def spirv(glsl: str, folder: Path, debug: bool = False) -> Path:
@@ -55,7 +61,7 @@ def spirv(glsl: str, folder: Path, debug: bool = False) -> Path:
     source, code = folder / "shader.comp", folder / ("debug.spv" if debug else "shader.spv")
     source.write_text(glsl)
     # No #include: it could read any file of this machine.
-    if re.search(r"^\s*#\s*include", glsl, re.MULTILINE):
+    if re.search(r"#\s*include", bare(glsl)):
         raise ToolError("#include does not work here", "这里不能用 #include")
     done = subprocess.run(
         ["glslc", "--target-env=vulkan1.3", "-O", *["-g"][: int(debug)], source, "-o", code], capture_output=True, text=True, timeout=20
@@ -72,7 +78,7 @@ def reflect(glsl: str, folder: Path) -> dict:
     """
     code = folder / "named.spv"
     source = folder / "shader.comp"
-    subprocess.run(["glslc", "--target-env=vulkan1.3", "-O0", source, "-o", code], check=True, capture_output=True)
+    subprocess.run(["glslc", "--target-env=vulkan1.3", "-O0", source, "-o", code], check=True, capture_output=True, timeout=20)
     text = disassembled(code)
     size = re.search(r"OpExecutionMode %\S+ LocalSize (\d+) (\d+) (\d+)", text)
     if not size:
@@ -121,7 +127,7 @@ def reflect(glsl: str, folder: Path) -> dict:
 
 def disassembled(code: Path) -> str:
     return subprocess.run(
-        ["spirv-dis", "--no-color", "--no-header", code], check=True, capture_output=True, text=True
+        ["spirv-dis", "--no-color", "--no-header", code], check=True, capture_output=True, text=True, timeout=20
     ).stdout
 
 

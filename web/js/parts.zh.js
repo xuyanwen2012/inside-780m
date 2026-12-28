@@ -65,7 +65,7 @@ export const PARTS = {
     name: "L2 缓存", like: "整块 GPU 的最后一级缓存",
     facts: [["2 MiB", "整块 GPU 共用"], ["242", "个周期，等一次读取"], ["4", "片，每片 512 KiB"]],
     text: "再往外就是内存，这块核显没有独立显卡上的 Infinity Cache。所有 WGP 在这里看到同一个值。",
-    tip: "我们的驱动 RADV 遇到 buffer barrier 会把整个 L2 写回并清空。接着读 1 MiB 要 25 µs；换成 image barrier 只要 1.3 µs。",
+    tip: "我们的驱动 RADV 遇到 buffer barrier 会把整个 L2 写回并清空。接着读 1 MiB 要 25 µs；数据放在 image 里、用 image barrier，只要 1.3 µs，但它管不了 buffer。",
   },
   dram: {
     name: "内存", like: "独立显卡上的显存，但要和 CPU 共用",

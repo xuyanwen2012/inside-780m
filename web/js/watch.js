@@ -47,6 +47,7 @@ export function watch(name, form, program, params, changed = () => {}, extra = [
   const newSetup = () => setupOf(name, threads, params.groups, params.pattern);
   let run, facts, traces, setup, time = 0, playing = false, last = 0, speed = 1, span = 400, half = 0, records = {}, moments = [];
   let opened = false;
+  let taken = 0; // slots with a wave at this moment
   let places = []; // for each of the 384 slots, its waves in the order of time
   let vectors = []; // for each SIMD, its vector instructions in the order of time
 
@@ -146,9 +147,11 @@ export function watch(name, form, program, params, changed = () => {}, extra = [
       }
       lights[simd].forEach((light, lane) => paint(light, on[lane] >= off[lane] ? (matrix ? ORANGE : YELLOW)[Math.round(Math.min(1, on[lane] / window_) * 16)] : RED[Math.round(Math.min(1, off[lane] / window_) * 16)]));
     }
+    taken = 0;
     wgps.forEach((one, wgp) => {
       let waves = 0;
       for (let i = wgp * 64; i < wgp * 64 + 64; ++i) { const wave = latest(places[i], time, "start"); if (wave && time < wave.end) ++waves; }
+      taken += waves;
       one.querySelector("small").textContent = t(`${waves} wave${waves === 1 ? "" : "s"}`, `${waves} 个波次`);
       one.classList.toggle("picked", wgp === params.place[0]);
     });
@@ -299,12 +302,13 @@ export function watch(name, form, program, params, changed = () => {}, extra = [
     const share = time / run.cycles;
     here.style.left = `${share * 100}%`;
     strip.setAttribute("aria-valuenow", Math.round(time)); strip.setAttribute("aria-valuetext", t(`cycle ${Math.round(time)}`, `第 ${Math.round(time)} 个周期`));
-    const bucket = between(0, Math.floor(share * BUCKETS), BUCKETS - 1);
-    clock.replaceChildren(h("b", { text: t(`Cycle ${number(time)}`, `第 ${number(time)} 个周期`) }), t(` of ${number(run.cycles)}`, `，共 ${number(run.cycles)} 个`), h("span", {}, h("i", { class: "line" }), t(`${number(facts.over.waves[bucket])} of 384 slots taken`, `384 个波次位用了 ${number(facts.over.waves[bucket])} 个`), h("i"), t(`${number(facts.over.working[bucket])} of 768 lanes working`, `768 条通道有 ${number(facts.over.working[bucket])} 条在算`)));
+    drawGpu();
+    const working = Math.round(vectors.reduce((sum, mine) => { const one = latest(mine, time, "from"); return sum + (one && time < one.to ? (one.on * 32) / (code[one.at].matrix ? lanes : 32 * (one.to - one.from)) : 0); }, 0));
+    clock.replaceChildren(h("b", { text: t(`Cycle ${number(time)}`, `第 ${number(time)} 个周期`) }), t(` of ${number(run.cycles)}`, `，共 ${number(run.cycles)} 个`), h("span", {}, h("i", { class: "line" }), t(`${number(taken)} of 384 slots taken`, `384 个波次位用了 ${number(taken)} 个`), h("i"), t(`${number(working)} of 768 lanes working`, `768 条通道有 ${number(working)} 条在算`)));
     const moment = moments.findLast(({ at }) => at <= time + 0.5);
     for (const one of moments) one.button?.setAttribute("aria-pressed", String(one === moment));
     story.textContent = moment?.text ?? "";
-    drawGpu(); drawQueue(); drawGantt(); drawWave();
+    drawQueue(); drawGantt(); drawWave();
   };
 
   /* Time */
@@ -432,7 +436,10 @@ export function watch(name, form, program, params, changed = () => {}, extra = [
     findMoments(); summary(); drawPinned();
     return true;
   };
-  const again = () => { toggle(false); const share = time / run.cycles; params.time = undefined; renew(); drawSetup(); time = share * run.cycles; drawOverview(); draw(); };
+  const again = () => { toggle(false); const share = time / run.cycles; params.time = undefined;
+    const { group, inGroup } = waveNow(); renew(); drawSetup();
+    const same = run.waves[group * run.perGroup + inGroup]; if (same) params.place = [same.wgp, same.simd, same.slot]; // the wave stays chosen, wherever it is now
+    time = share * run.cycles; drawOverview(); draw(); };
   let waiting = 0; // sliders ask for many runs, only the last one counts
   const soon = () => { clearTimeout(waiting); waiting = setTimeout(again, 120); };
 
@@ -455,7 +462,7 @@ export function watch(name, form, program, params, changed = () => {}, extra = [
           menu("speed", t("Speed", "速度"), [[0, t("Step by step", "一步一步")], [0.3, t("Slow", "慢")], [1, t("Normal", "中")], [3, t("Fast", "快")]], 1, (value) => { speed = value; }),
           h("details", { class: "setup" }, setup_, h("div", {},
             slider("run-size", t("Workgroups", "工作组"), { min: 1, max: 1024, value: params.groups }, (n) => { params.groups = n; soon(); }),
-            slider("slots", t("Waves per SIMD", "每个 SIMD 的波次"), { min: 1, max: 16, value: params.slots }, (n) => { params.slots = Math.max(n, Math.ceil(run.perGroup / 4)); soon(); }),
+            slider("slots", t("Waves per SIMD", "每个 SIMD 的波次"), { min: 1, max: 16, value: params.slots }, (n) => { params.slots = Math.max(n, Math.ceil(run.perGroup / 2)); soon(); }),
             menu("level", t("All data comes from", "数据都来自"), LEVELS.map((one) => [one, one === "DRAM" ? t("DRAM", "内存") : one]), params.level, (level) => { params.level = level; again(); }),
             patterns ? menu("pattern", t("Values in x", "x 里的数"), patterns, params.pattern, (pattern) => { params.pattern = pattern; again(); }) : "",
             loops && !traces.exact ? slider("trips", t("Loop rounds", "循环圈数"), { min: 1, max: 32, value: params.trips }, (n) => { params.trips = n; soon(); }) : "", pin)),

@@ -11,6 +11,6 @@ void main() {
   [[branch]] if (v > 1.0) {
     y[i] = sqrt(v) * sin(v);
   } else {
-    y[i + 1024] = v * v + 1.0;
+    y[i + 65536] = v * v + 1.0;
   }
 }

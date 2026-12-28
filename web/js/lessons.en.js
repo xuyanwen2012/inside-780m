@@ -14,7 +14,7 @@ export const WORDS = {
   },
   together: {
     title: "together: also 4 loads, but sent at once",
-    see: "Four buffer_load go out back to back and share a single wait.",
+    see: "Four buffer_load go out back to back so that their waits overlap: together they take about as long as one.",
   },
   share: {
     title: "share: shared memory and a barrier",

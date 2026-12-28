@@ -24,7 +24,7 @@ const WANTED = {
   chase: ([next]) => (i) => next[next[next[next[i]]]],
   together: ([x], n) => (i) => x[i] ^ x[i + n] ^ x[i + 2 * n] ^ x[i + 3 * n],
   share: ([x]) => (i) => { const first = i - (i % 64), me = i % 64; return x[i] + x[first + ((me + 1) & 63)] + x[first + ((me + 32) & 63)]; },
-  branch: ([x], n) => (i) => (i < n ? (x[i] > 1 ? Math.sqrt(x[i]) * Math.sin(x[i]) : i >= 1024 && x[i - 1024] <= 1 ? x[i - 1024] ** 2 + 1 : 0) : i - 1024 < n && x[i - 1024] <= 1 ? x[i - 1024] ** 2 + 1 : 0),
+  branch: ([x], n) => (i) => (i < n ? (x[i] > 1 ? Math.sqrt(x[i]) * Math.sin(x[i]) : 0) : i >= 65536 && x[i - 65536] <= 1 ? x[i - 65536] ** 2 + 1 : 0),
   matmul: ([a, b]) => (i) => { const group = i >> 8, row = (i >> 4) & 15, column = i & 15; let sum = 0; for (let k = 0; k < 16; ++k) sum += a[group * 256 + row * 16 + k] * b[group * 256 + column * 16 + k]; return sum; },
   escape: () => (i) => { const px = i % 128, py = i >> 7; if ((py >> 3) * 16 + (px >> 3) >= GROUPS) return 0; const cx = fround(px * fround(0.0235) - 2.25), cy = fround(py * fround(0.0235) - 1.5); let x = 0, y = 0, n = 0; while (n < 32) { const xx = fround(x * x), yy = fround(y * y); if (fround(xx + yy) > 4) break; y = fround(fround(2 * fround(x * y)) + cy); x = fround(fround(xx - yy) + cx); ++n; } return n; },
 };
@@ -35,7 +35,6 @@ test("executing the machine code gives what the GLSL says", () => each((one, wha
   assert.ok(exact, `${what}: an instruction is not known`);
   const wanted = WANTED[one.name](before, n), got = plain(setup.buffers.at(-1));
   let wrong = 0;
-  // Both branches write to the same place where i + 1024 meets the i of another thread, so only count what differs.
   got.forEach((value, i) => { if (Math.abs(value - wanted(i)) > 1e-4 * Math.max(1, Math.abs(value))) ++wrong; });
   // A pixel at the very edge of the set may take another number of rounds, because fused arithmetic rounds differently.
   assert.ok(wrong <= (one.name === "escape" ? got.length / 100 : 0), `${what}: ${wrong} of ${got.length} are wrong`);
@@ -48,6 +47,13 @@ test("the hardware counted as many instructions as this executes", () => {
     assert.deepEqual([sum((i) => i.unit === "valu"), sum((i) => i.unit === "salu"), sum((i) => i.unit === "lds"), sum((i) => i.unit === "vmem" && i.load), sum((i) => i.unit === "vmem" && i.store)],
       ["VALU", "SALU", "LDS", "VMEM Load", "VMEM Store"].map((key) => counted[`${key} Instructions`]), name);
   }
+});
+
+test("waits and minimum", () => {
+  const code = parse("\tv_min_f32_e32 v1, 1.0, v0\n\ts_waitcnt_vscnt null, 0\n\ts_endpgm").code;
+  assert.deepEqual(code[1].waits, { vscnt: 0 });
+  const [wave] = runGroup(code, assemble(code), { lanes: 32, threads: 32, group: 0, setup: { user: [], buffers: [] }, record: true });
+  assert.ok(wave.writes.filter(({ register, step }) => register === 1 && step >= 0).every(({ values }) => values.every((bits) => !Number.isNaN(asFloat(bits)))));
 });
 
 test("lanes: without a thread, switched off, and one after the other", () => {

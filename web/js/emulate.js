@@ -32,7 +32,7 @@ function operand(text) {
 // What one lane computes. a, b, c: the bits of the sources; the f versions get and give numbers.
 const FLOAT = {
   v_add_f32: (a, b) => a + b, v_sub_f32: (a, b) => a - b, v_subrev_f32: (a, b) => b - a, v_mul_f32: (a, b) => a * b,
-  v_max_f32: Math.max, v_min_f32: Math.min, v_fma_f32: (a, b, c) => a * b + c, v_mad_f32: (a, b, c) => a * b + c,
+  v_max_f32: (a, b) => Math.max(a, b), v_min_f32: (a, b) => Math.min(a, b), v_fma_f32: (a, b, c) => a * b + c, v_mad_f32: (a, b, c) => a * b + c,
   v_fmaak_f32: (a, k, c) => a * k + c, v_fmamk_f32: (a, k, c) => a * k + c, v_fmac_f32: (a, b, c, d) => a * b + d,
   v_sqrt_f32: Math.sqrt, v_rcp_f32: (a) => 1 / a, v_sin_f32: (a) => Math.sin(2 * Math.PI * a), v_cos_f32: (a) => Math.cos(2 * Math.PI * a),
 };

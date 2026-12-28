@@ -115,11 +115,12 @@ export function play(code, traces, { lanes, threads, level = "L2", slots = CHIP.
         for (const other of mates) if (other !== wave) { const its = places[other.wgp * 4 + other.simd]; its.wake = Math.min(its.wake, now + 1); }
       }
       for (const [counter, left] of Object.entries(one.waits ?? {})) {
-        const list = counter === "vmcnt" ? wave.vm : counter === "lgkmcnt" ? wave.lgkm : [];
+        const list = counter === "vmcnt" ? wave.vm : counter === "lgkmcnt" ? wave.lgkm : counter === "vscnt" ? [wave.stored] : [];
         const open = list.filter((time) => time > now).sort((a, b) => b - a);
-        if (open.length > left) hold(open[left], counter === "vmcnt" ? "memory" : "shared");
+        if (open.length > left) hold(open[left], counter === "vmcnt" ? "memory" : counter === "vscnt" ? "store" : "shared");
       }
       const slow = one.unit === "vmem" || one.unit === "lds" ? wave.toMemory : one.unit === "salu" || one.unit === "smem" ? wave.toScalar : null;
+      if (one.branch && /exec|vcc/.test(one.op)) hold(wave.toScalar[one.op.match(/exec|vcc/)[0]] ?? 0, "result");
       for (const register of one.reads) hold(Math.max(wave.ready[register] ?? 0, slow?.[register] ?? 0), "result");
       if (one.unit === "valu") hold(wave.vector, "unit");
       for (const register of one.writes) hold(wave.ready[register] ?? 0, "result");
@@ -204,7 +205,7 @@ export function play(code, traces, { lanes, threads, level = "L2", slots = CHIP.
 export function measure(run, threads) {
   const { cycles, lanes, simds } = run, all = 32 * simds * cycles, step = cycles / BUCKETS;
   const lost = { working: 0, off: 0, absent: 0, narrow: 0 };
-  const over = { working: new Float64Array(BUCKETS), waves: new Float64Array(BUCKETS), flights: new Float64Array(BUCKETS), bytes: new Float64Array(BUCKETS) };
+  const over = { working: new Float64Array(BUCKETS), waves: new Float64Array(BUCKETS) };
   const spread = (list, from, to, amount) => { // `amount` a cycle between two times, as an average for each bucket
     for (let i = Math.floor(from / step); i < BUCKETS && i * step < to; ++i) list[i] += (amount * (Math.min(to, (i + 1) * step) - Math.max(from, i * step))) / step;
   };
@@ -215,11 +216,6 @@ export function measure(run, threads) {
     spread(over.working, from, to, used / (to - from));
   }
   for (const { start, end } of run.waves) spread(over.waves, start, end, 1);
-  for (const { from, to, bytes } of run.flights) {
-    spread(over.flights, from, to, 1);
-    const leave = to - CHIP.wait.DRAM + CHAIN;
-    if (run.level === "DRAM") spread(over.bytes, leave, leave + bytes / DRAM_CYCLE, DRAM_CYCLE);
-  }
   const share = Object.fromEntries(Object.entries(lost).map(([name, value]) => [name, value / all]));
   share.idle = 1 - share.working - share.off - share.absent - share.narrow;
   const reasons = {};

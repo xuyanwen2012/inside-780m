@@ -240,6 +240,9 @@ int main(int argc, char** argv) {
             vkCmdDispatch(commands, groups[0], groups[1], groups[2]);
         }
         vkCmdWriteTimestamp(commands, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, queries, 1);
+        // After the second timestamp, so that it is not timed: lets the CPU see what the shader wrote.
+        const VkMemoryBarrier visible{VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr, VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_HOST_READ_BIT};
+        vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &visible, 0, nullptr, 0, nullptr);
         CHECK(vkEndCommandBuffer(commands));
         VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO, nullptr, 0, nullptr, nullptr, 1, &commands};
         CHECK(vkResetFences(device, 1, &fence));

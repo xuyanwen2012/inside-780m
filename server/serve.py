@@ -176,7 +176,10 @@ class Handler(SimpleHTTPRequestHandler):
         # A page of another site cannot send this header without asking first, and nobody answers it.
         if not self.known_host() or self.headers.get("X-Inside-780M") != "1":
             return self.refuse(403, "This request does not come from the page", "这个请求不是从本页发出的")
-        size = int(self.headers.get("Content-Length", 0))
+        length = self.headers.get("Content-Length", "")
+        if not (length.isascii() and length.isdigit()):
+            return self.refuse(411, "The length of the request is missing", "请求没有写明长度")
+        size = int(length)
         if size > 100_000:
             return self.refuse(413, "The source is too long", "源码太长")
         what = self.path.removeprefix("/api/")

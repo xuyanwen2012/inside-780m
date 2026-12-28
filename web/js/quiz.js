@@ -76,7 +76,7 @@ export function quiz(topic) {
 }
 
 /** The Quiz page. `open(topic)` goes to where the page explains a topic. */
-let now = null;
+let now = null, unfolded = false;
 export function drawQuiz(open) {
   const title = h("h2", { tabindex: -1 }), body = h("div", {}), turn = h("div", { class: "turn" }), board = h("section", { class: "board" });
   const go = (id) => { now = id; ask(); title.focus({ preventScroll: true }); if (title.getBoundingClientRect().top < 0) title.scrollIntoView(); };
@@ -100,7 +100,7 @@ export function drawQuiz(open) {
       now in answers ? h("button", { type: "button", class: "link", text: t("See it on the page", "去看讲它的地方"), onclick: () => open(find(now).topic) }) : "");
     board.replaceChildren(
       h("p", { class: "score" }, h("b", { text: `${done.length - wrong.length} / ${done.length}` }), h("span", { text: left ? t(`right so far, ${left} of ${ALL.length} questions left`, `目前答对的题数。共 ${ALL.length} 题，还剩 ${left} 题`) : t("right, and no questions left", "答对的题数，全部答完了") })),
-      ...groups().map(([name, topics]) => h("div", {}, h("h3", { text: name }), h("div", { class: "cells" }, (topics.length ? topics.flatMap(idsOf).filter((id) => !FIRST.includes(id)) : FIRST).map(cell)))),
+      h("details", { open: unfolded, ontoggle: (event) => { unfolded = event.target.open; } }, h("summary", { text: t(`Pick one of the ${ALL.length} questions`, `从 ${ALL.length} 道题里挑一道`) }), ...groups().map(([name, topics]) => h("div", {}, h("h3", { text: name }), h("div", { class: "cells" }, (topics.length ? topics.flatMap(idsOf).filter((id) => !FIRST.includes(id)) : FIRST).map(cell))))),
       h("div", { class: "turn" },
         wrong.length ? h("button", { type: "button", text: t(`Try again what was wrong (${wrong.length})`, `重做答错的题（${wrong.length}）`), onclick: () => forget(wrong) }) : "",
         done.length ? h("button", { type: "button", text: t("Start over", "从头再来"), onclick: () => forget(ALL) }) : ""),

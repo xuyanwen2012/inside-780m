@@ -4,7 +4,7 @@
 export const ENTRIES = {
   glsl: [
     [["Threads and groups", "线程和工作组"], [
-      ["local_size_x", "layout(local_size_x = 64) in;", "How many threads a workgroup has, up to 1024. A multiple of 64 fills whole waves.", "一个工作组有多少个线程，最多 1024。用 64 的倍数，波次才会坐满。", ["OpExecutionMode"]],
+      ["local_size_x", "layout(local_size_x = 64) in;", "How many threads a workgroup has in x. With y and z the product may be up to 1024. A multiple of the wave size fills whole waves.", "一个工作组在 x 方向有多少个线程，和 y、z 相乘最多 1024。总数是波次宽度的倍数时，波次才会坐满。", ["OpExecutionMode"]],
       ["gl_GlobalInvocationID", "uint i = gl_GlobalInvocationID.x;", "The number of this thread in the whole dispatch.", "这个线程在整个 dispatch 里的编号。", ["OpLoad"]],
       ["gl_LocalInvocationID", "uint me = gl_LocalInvocationID.x;", "The number of this thread in its workgroup. The hardware hands it over in a register.", "这个线程在工作组里的编号，硬件直接放在寄存器里给你。", ["OpLoad"]],
       ["gl_WorkGroupID", "uint group = gl_WorkGroupID.x;", "The number of the workgroup. It is the same for the whole wave, so it is a scalar.", "工作组的编号。整个波次都一样，所以是标量。", ["OpLoad"]],
@@ -39,7 +39,7 @@ export const ENTRIES = {
       ["barrier()", "barrier();", "Waits until all threads of the workgroup get here.", "等同一个工作组的所有线程都走到这里。", ["OpControlBarrier"]],
       ["memoryBarrierBuffer()", "memoryBarrierBuffer();", "What was stored to buffers before has to be visible before going on. Use it together with barrier().", "前面写进 buffer 的东西要先让别人看得到，才能往下走。和 barrier() 一起用。", ["OpMemoryBarrier"]],
       ["atomicAdd", "atomicAdd(total, 1)", "Adds and returns the old value, with nobody in between. For a buffer it happens in L2.", "加上去并返回旧值，中间不会有别人插进来。对 buffer 是在 L2 里做的。", ["OpAtomicIAdd"]],
-      ["subgroupAdd", "subgroupAdd(v)", "The sum over all lanes of the wave.", "把整个波次的所有通道加起来。", ["OpGroupNonUniformFAdd"]],
+      ["subgroupAdd", "subgroupAdd(v)", "The sum over the lanes of the wave that are on.", "把波次里开着的通道加起来。", ["OpGroupNonUniformFAdd"]],
       ["subgroupBroadcastFirst", "subgroupBroadcastFirst(v)", "Everybody gets the value of the first lane that is on.", "所有通道都拿到第一条开着的通道的值。", ["OpGroupNonUniformBroadcastFirst"]],
       ["subgroupShuffle", "subgroupShuffle(v, lane)", "Takes the value of another lane.", "取另一条通道的值。", ["OpGroupNonUniformShuffle"]],
     ]],
@@ -113,8 +113,8 @@ export const ENTRIES = {
       ["OpControlBarrier", "OpControlBarrier %uint_2 %uint_2 %uint_264", "Waits for the others. The three numbers: who has to arrive, who sees the data, and which memory it is about.", "等别人。三个数依次是：谁要走到这里，谁看得到数据，管哪种内存。", ["s_barrier"]],
       ["OpMemoryBarrier", "OpMemoryBarrier %uint_1 %uint_72", "Orders loads and stores, but does not make threads meet.", "规定读写的先后，但不让线程会合。", ["s_waitcnt_vscnt"]],
       ["OpAtomicIAdd", "OpAtomicIAdd %uint %p %uint_1 %uint_0 %uint_1", "Adds to a number in memory with nobody in between.", "给内存里的数做加法，中间没有别人。", ["buffer_atomic_*"]],
-      ["OpGroupNonUniformFAdd", "OpGroupNonUniformFAdd %float %uint_3 Reduce %v", "Sum over the lanes of a wave.", "整个波次的通道求和。", ["v_add_f32"]],
-      ["OpGroupNonUniformBroadcastFirst", "OpGroupNonUniformBroadcastFirst %float %uint_3 %v", "Hands out the value of the first lane.", "把第一条通道的值发给大家。", ["v_readfirstlane_b32"]],
+      ["OpGroupNonUniformFAdd", "OpGroupNonUniformFAdd %float %uint_3 Reduce %v", "Sum over the lanes of a wave that are on.", "对波次里开着的通道求和。", ["v_add_f32"]],
+      ["OpGroupNonUniformBroadcastFirst", "OpGroupNonUniformBroadcastFirst %float %uint_3 %v", "Hands out the value of the first lane that is on.", "把第一条开着的通道的值发给大家。", ["v_readfirstlane_b32"]],
       ["OpGroupNonUniformShuffle", "OpGroupNonUniformShuffle %float %uint_3 %v %lane", "Takes the value of another lane.", "取另一条通道的值。", ["ds_bpermute_b32"]],
     ]],
     [["Matrices", "矩阵"], [

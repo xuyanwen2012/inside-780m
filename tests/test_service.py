@@ -74,7 +74,9 @@ class Service(unittest.TestCase):
         status, answer = self.ask("compile", glsl="#version 460\nvoid main() { nonsense; }")
         self.assertEqual(status, 422)
         self.assertIn("nonsense", answer["error"])
-        self.assertEqual(self.ask("compile", glsl='#version 460\n#include "/etc/passwd"\nvoid main(){}')[0], 422)
+        for trick in ('#include "F"', '#inc\\\nlude "F"', '/* */ #include "F"', '#/**/include "F"', '#/*\n*/ include <F>', '// /*\n#include "F"\n// */'):
+            status, answer = self.ask("compile", glsl="#version 460\n" + trick.replace("F", "/etc/hostname") + "\nvoid main(){}")
+            self.assertEqual((status, "#include" in answer["error"]), (422, True), trick)
 
     def test_machine_code_knows_its_source(self) -> None:
         status, answer = self.ask("compile", glsl=(ROOT / "shaders/axpy.comp").read_text())

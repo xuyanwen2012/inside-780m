@@ -73,6 +73,7 @@ export function parse(text) {
   for (const one of code) {
     const waits = {};
     for (const [, counter, left] of one.text.matchAll(/(vmcnt|lgkmcnt|vscnt|expcnt)\((\d+)\)/g)) waits[counter] = +left;
+    if (/^s_waitcnt_vscnt/.test(one.op)) waits.vscnt = Number(one.rest.split(",").at(-1));
     if (Object.keys(waits).length) one.waits = waits;
   }
   return { code, labels };

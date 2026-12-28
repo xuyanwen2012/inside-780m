@@ -14,7 +14,7 @@ export const WORDS = {
   },
   together: {
     title: "together：同样读 4 次，一起发",
-    see: "4 条 buffer_load 连着发出去，只等一趟。",
+    see: "4 条 buffer_load 连着发出去，等待叠在一起，总共只相当于等一趟。",
   },
   share: {
     title: "share：共享内存和 barrier",

@@ -64,7 +64,7 @@ export const PARTS = {
     name: "L2 cache", like: "Last-level cache of the whole GPU",
     facts: [["2 MiB", "shared by the whole GPU"], ["242", "cycles for a read"], ["4", "slices of 512 KiB"]],
     text: "Beyond it there is only DRAM. This integrated GPU has no Infinity Cache like the discrete cards. Here all WGPs see the same value.",
-    tip: "RADV, our driver: for a buffer barrier it writes back and invalidates the entire L2. Reading 1 MiB afterwards takes 25 µs. With an image barrier it takes only 1.3 µs.",
+    tip: "RADV, our driver: for a buffer barrier it writes back and invalidates the entire L2. Reading 1 MiB afterwards takes 25 µs. For an image with an image barrier it takes only 1.3 µs, but such a barrier does not cover buffers.",
   },
   dram: {
     name: "DRAM", like: "The VRAM of a discrete card, but shared with the CPU",

@@ -23,7 +23,6 @@ function room() {
     })));
   }
   const head = h("p", { class: "now", role: "status" }), totals = h("div", { class: "totals" }), why = h("p", { class: "verdict" });
-  const tones = ["#ffd035", "#ff8f5a", "#7f9bff", "#3fc9ae", "#f4efe2", "#e0604c", "#c9a2ff", "#a8d08d"];
   const draw = () => {
     const plan = fit(now);
     round = Math.min(round, Math.max(0, plan.rounds - 1));
@@ -34,15 +33,15 @@ function room() {
         const home = cu * 6 + wgp, groups = Math.floor(here / 12) + (home < here % 12 ? 1 : 0);
         for (let wave = 0; wave < groups * plan.wavesPerGroup; ++wave) {
           const cell = simds[cu * 2 + (wave % 2)][Math.floor(wave / 2)];
-          if (cell) cell.style.fill = tones[(Math.floor(wave / plan.wavesPerGroup) * 2 + cu) % tones.length];
+          if (cell) cell.style.fill = "#ffd035";
         }
       }
     });
     if (!plan.atOnce) {
       head.textContent = t("Not even one workgroup fits: it wants more registers or shared memory than a CU has.", "一个工作组都放不下：它要的寄存器或共享内存比一个 CU 还多。"); totals.replaceChildren(); why.textContent = ""; return;
     }
-    head.replaceChildren(h("b", { text: t(`Round ${round + 1} of ${plan.rounds}: `, `第 ${round + 1} 轮，共 ${plan.rounds} 轮：`) }), t(`${here} workgroups, with room for ${plan.atOnce}. A box is a CU. Cells of one colour in a box belong to one workgroup.`, `这一轮有 ${here} 个工作组，最多放 ${plan.atOnce} 个。一个框是一个 CU，框里同色的格子属于同一个工作组。`));
-    totals.replaceChildren(...[[plan.perSimd, t("waves fit on a SIMD", "个波次，每个 SIMD 放得下")], [plan.perWgp, t("workgroups fit on a WGP", "个工作组，每个 WGP 放得下")], [`${(plan.empty * 100).toFixed(0)} %`, t("of the room stays empty on average", "的位置，全程平均空着")]]
+    head.replaceChildren(h("b", { text: t(`Round ${round + 1} of ${plan.rounds}: `, `第 ${round + 1} 轮，共 ${plan.rounds} 轮：`) }), t(`${here} workgroups, with room for ${plan.atOnce}. A box is a CU, a cell the place of a wave.`, `这一轮有 ${here} 个工作组，最多放 ${plan.atOnce} 个。一个框是一个 CU，一格是一个波次的位置。`));
+    totals.replaceChildren(...[[plan.perSimd, t("waves fit on a SIMD", "个波次，每个 SIMD 放得下")], [plan.perWgp, t("workgroups fit on a WGP", "个工作组，每个 WGP 放得下")], [`${(plan.empty * 100).toFixed(0)} %`, t("of these places stay empty on average", "的可用位置，全程平均空着")]]
       .map(([value, text]) => h("div", {}, h("b", { text: value }), h("span", { text }))));
     // With both at the limit, more of one alone lets no further group on.
     const stuck = (change) => fit({ ...now, ...change }).atOnce === plan.atOnce;

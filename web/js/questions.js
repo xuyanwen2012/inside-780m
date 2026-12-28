@@ -326,14 +326,14 @@ export const QUESTIONS = {
         ["内存", "3 MiB 装不进 2 MiB 的 L2，前面的数据会被后面的挤掉。"],
       ]] },
     { right: 1,
-      en: ["A dispatch reads the 1 MiB that the dispatch before it wrote. Which barrier between them lets it read faster?", [
-        ["A buffer barrier", "The driver uses it to write back and empty the whole L2. Then all of the 1 MiB has to come from DRAM."],
-        ["An image barrier", "With RADV a buffer barrier empties L2, so the data comes back from DRAM: 25 µs against 1.3 µs. This is how the driver behaves today, not a law of the hardware."],
+      en: ["A dispatch reads the 1 MiB that the dispatch before it wrote. Once the data is in a buffer with a buffer barrier, once in an image with an image barrier. Which read is faster?", [
+        ["The buffer", "The driver uses the barrier to write back and empty the whole L2. Then all of the 1 MiB has to come from DRAM."],
+        ["The image", "With RADV a buffer barrier empties L2, so the data comes back from DRAM: 25 µs against 1.3 µs. This is how the driver behaves today, not a law of the hardware. An image barrier does not help a buffer: it covers only its image."],
         ["They are the same", "They should be, but the driver treats them differently, and that makes a factor of about 19 here."],
       ]],
-      zh: ["一个 dispatch 读上一个刚写的 1 MiB。中间用哪种 barrier，读得更快？", [
-        ["buffer barrier", "驱动遇到它会把整个 L2 写回并清空，1 MiB 全都要从内存再读。"],
-        ["image barrier", "RADV 遇到 buffer barrier 会清空 L2，数据要从内存再读回来：25 µs 对 1.3 µs。这是现在的驱动的做法，不是硬件的规定。"],
+      zh: ["一个 dispatch 读上一个刚写的 1 MiB。一次数据放在 buffer 里，用 buffer barrier；一次放在 image 里，用 image barrier。哪一种读得更快？", [
+        ["buffer", "驱动遇到 buffer barrier会把整个 L2 写回并清空，1 MiB 全都要从内存再读。"],
+        ["image", "RADV 遇到 buffer barrier 会清空 L2，数据要从内存再读回来：25 µs 对 1.3 µs。这是现在的驱动的做法，不是硬件的规定。image barrier 救不了 buffer：它只管自己的 image。"],
         ["一样", "按理应该一样，但驱动的处理不同，在这里差了约 19 倍。"],
       ]] },
     { right: 0,
@@ -517,15 +517,15 @@ export const QUESTIONS = {
   ],
   together: [
     { right: 2,
-      en: ["The data is in L2 and there is 1 wave. How much faster than chase is it?", [
-        ["Not at all", "The number of loads is the same, but the waits overlap instead of adding up."],
-        ["1.3×", "1.3× would mean that most of the waits still add up. With one wave, 4 trips turn into about 1."],
-        ["More than 3×", "The same number of loads, but 1 round trip instead of 4. On the real GPU with 1024 groups it is only 1.8× faster (16 µs against 28 µs), because other waves already fill part of the wait."],
+      en: ["The data is in L2 and there is 1 workgroup. How much less time than in chase does a wave spend waiting for its loads?", [
+        ["The same", "The number of loads is the same, but the waits overlap instead of adding up."],
+        ["1.3 times less", "1.3 times would mean that most of the waits still add up. With one wave, 4 trips turn into about 1."],
+        ["About 4 times less", "The same number of loads, but 1 round trip instead of 4. The whole dispatch is only about 2.2× faster, because starting and storing take as long as before. On the real GPU with 1024 groups it is only 1.8× faster (16 µs against 28 µs), because other waves already fill part of the wait."],
       ]],
-      zh: ["数据在 L2，只有 1 个波次。和 chase 相比，它大约快几倍？", [
+      zh: ["数据在 L2，只有 1 个工作组。和 chase 相比，一个波次等读取的时间少多少？", [
         ["一样快", "读取的次数一样，但等待叠在一起，不再一次次相加。"],
-        ["快 1.3 倍", "1.3 倍意味着大部分等待还是相加的。只有一个波次时，4 趟变成约 1 趟。"],
-        ["快 3 倍多", "读取的次数一样，等待的趟数从 4 变成 1。真机上派发 1024 组时只快 1.8 倍（28 µs 对 16 µs），因为别的波次已经填上了一部分等待。"],
+        ["是它的 1/1.3", "1.3 倍意味着大部分等待还是相加的。只有一个波次时，4 趟变成约 1 趟。"],
+        ["大约是它的 1/4", "读取的次数一样，等待的趟数从 4 变成 1。整个 dispatch 只快约 2.2 倍，因为启动和写结果花的时间没有变。真机上派发 1024 组时只快 1.8 倍（28 µs 对 16 µs），因为别的波次已经填上了一部分等待。"],
       ]] },
     { right: 0,
       en: ["On an idle GPU, a wave sends 8 loads at once instead of 1. How much longer does it wait?", [

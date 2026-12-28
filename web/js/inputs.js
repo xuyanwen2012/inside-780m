@@ -21,7 +21,7 @@ const MAKE = {
   chase: (n) => ({ user: [], buffers: [whole(n, (i) => Math.floor(mixed(i) * n)), empty(n, "u")] }),
   together: (n, groups) => ({ user: [groups, 1, 1], buffers: [whole(4 * n, (i) => Math.floor(mixed(i) * 256)), empty(n, "u")] }),
   share: (n) => ({ user: [], buffers: [floats(n, (i) => i % 64), empty(n, "f")] }),
-  branch: (n, groups, pattern) => ({ user: [], buffers: [floats(n, branches[pattern] ?? branches.mixed), empty(n + 1024, "f")] }),
+  branch: (n, groups, pattern) => ({ user: [], buffers: [floats(n, branches[pattern] ?? branches.mixed), empty(n + 65536, "f")] }),
   matmul: (n, groups) => ({ user: [], buffers: [matrices(groups, (row, column) => (row + column) % 3), matrices(groups, (column, row) => (row === column ? 2 : 0) + (row === 0 ? 1 : 0)), empty(groups * 256, "f")] }),
   odd: (n) => ({ user: [asBits(2)], buffers: [floats(n, (i) => i), floats(n, () => 1)] }),
   escape: (n) => ({ user: [], buffers: [empty(Math.max(n, 128 * 128), "u")] }),

@@ -104,7 +104,7 @@ const execute = () => (state.missing ? editor() : h("div", {}, watch(state.name,
 function live() {
   const usable = service?.run;
   if (!usable) return h("p", { class: "note", text: t(`This service can only compile, no 780M is connected. ${service.why?.[lang] ?? ""}`, `这个服务只能编译，还没有接上 780M。${service.why?.[lang] ?? ""}`) });
-  const out = h("div", {}), groups = slider("run-groups", t("Workgroups", "工作组"), { min: 1, max: 4096, value: 1024 }, () => {});
+  const out = h("div", {}), groups = slider("run-groups", t("Workgroups", "工作组"), { min: 1, max: 1024, value: 1024 }, () => {});
   const go = h("button", { type: "button", class: "main", text: t("Run on the 780M", "在 780M 上运行") });
   go.addEventListener("click", async () => {
     go.disabled = true; go.textContent = t("Running", "正在运行");
@@ -165,7 +165,7 @@ export function render(next = step) {
   $("view-journey").dataset.step = step;
   const names = [...Object.keys(PARAMS).map((name) => [name, name]), ...(service || state.name === "own" ? [["own", t("Your own", "自己写")]] : [])];
   $("shader").replaceChildren(choice(t("Example", "例子"), names, state.name, pick),
-    choice(t("Wave size", "波次宽度"), EXAMPLES[state.name]?.["64"] || state.own?.["64"] ? [[32, "32"], [64, "64"]] : [[32, "32"]], state.lanes, (lanes) => { state.lanes = lanes; load(); location.hash = address(step); }));
+    choice(t("Wave size", "波次宽度"), EXAMPLES[state.name]?.["64"] || state.own?.["64"] ? [[32, "32"], [64, "64"]] : [[32, "32"]], state.lanes, (lanes) => { const { groups, slots, level, pattern, trips } = state.params; state.lanes = lanes; load(); Object.assign(state.params, { groups, slots, level, pattern, trips }); location.hash = address(step); }));
   $("shader").querySelectorAll(".choice:first-child button").forEach((button, i) => { button.title = names[i][0] === "own" ? "" : lessonOf(names[i][0]).title; });
   const examples = $("shader").querySelector(".choice"), chosen = examples.querySelector("[aria-pressed=true]"); // on a phone the row scrolls
   if (chosen) examples.scrollLeft = chosen.getBoundingClientRect().left - examples.getBoundingClientRect().left - 60;
