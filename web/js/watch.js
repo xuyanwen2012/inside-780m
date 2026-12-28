@@ -38,7 +38,7 @@ function pencil(canvas, width, height) {
 /** The run that others are compared with, kept while the page is open. */
 let pinned = null;
 /** Examples whose real times the model misses by far, so that it gives no advice. */
-const UNSURE = ["chase", "matmul"];
+const UNSURE = ["chase"];
 /** Stops the run on the page: its playback, its timers and what it listens to. */
 export let leave = () => {};
 /** Wide enough to have everything side by side, so that the whole GPU, the code and the registers are in view together. */
