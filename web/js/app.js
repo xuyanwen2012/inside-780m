@@ -18,7 +18,7 @@ addEventListener("keydown", (event) => {
 
 const isStep = (name) => steps().some(([id]) => id === name);
 /** The address: a page and, after a slash, a place on it, for example #chip/wgp-0, #execute/poly-64 or #basics/exec. */
-const here = () => (location.hash.slice(1) || "chip").split("/");
+const here = () => (location.hash.slice(1) || "basics").split("/");
 const VIEWS = ["chip", "basics", "journey", "labs", "quiz", "reference"];
 let known = "";
 /** Where pages went that have been merged into others, so that old links still work. */
@@ -36,7 +36,7 @@ function route() {
   const [name, place] = here();
   leave();
   if (MOVED[name]) return location.replace(`#${MOVED[name](place)}`);
-  const view = isStep(name) ? "journey" : VIEWS.includes(name) ? name : "chip";
+  const view = isStep(name) ? "journey" : VIEWS.includes(name) ? name : "basics";
   for (const id of VIEWS) $(`view-${id}`).hidden = id !== view;
   document.querySelectorAll("header nav a").forEach((link) => (link.dataset.view === view ? link.setAttribute("aria-current", "page") : link.removeAttribute("aria-current")));
   if (view === "chip") showPart(place);

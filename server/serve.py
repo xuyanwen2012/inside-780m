@@ -2,7 +2,7 @@
 """The page together with a compiler and, if there is one, a real Radeon 780M.
 
     serve.py                      the page and the compiler
-    serve.py --gpu rocky-ryzen    and runs shaders there, over ssh; see install_host.sh
+    serve.py --gpu my-780m    and runs shaders there, over ssh; see install_host.sh
     serve.py --gpu local          and runs shaders on this machine
 
 Only this computer can reach it. Before a shader goes to the GPU it runs on the CPU with Mesa's lavapipe: one that never

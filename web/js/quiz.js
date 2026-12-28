@@ -3,7 +3,7 @@ import { h, $ } from "./dom.js";
 import { t } from "./lang.js";
 import { QUESTIONS } from "./questions.js";
 import { about } from "./parts.js";
-import { PARAMS } from "./lessons.js";
+import { PARAMS, lesson } from "./lessons.js";
 
 const KEY = "inside-780m-answers";
 const topicName = {
@@ -11,7 +11,7 @@ const topicName = {
   channels: () => t("Memory channels", "内存通道"), roof: () => t("Memory or arithmetic", "内存还是计算"), clock: () => t("Clock", "时钟"),
 };
 const isExample = (topic) => topic in PARAMS;
-const nameOf = (topic) => topicName[topic]?.() ?? (isExample(topic) ? topic : about(topic).name);
+const nameOf = (topic) => topicName[topic]?.() ?? (isExample(topic) ? lesson(topic).name : about(topic).name);
 const groups = () => [
   [t("Start with these ten", "先做这十道"), []],
   [t("The chip", "芯片"), ["chip", "front", "wgp", "cu", "simd", "slots", "lanes", "lds"]],

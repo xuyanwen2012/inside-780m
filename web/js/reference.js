@@ -6,6 +6,7 @@ import { TERMS } from "./terms.js";
 import { EXAMPLES } from "../data/examples.js";
 import { coloured, covers } from "./code.js";
 import { parse } from "./isa.js";
+import { lesson } from "./lessons.js";
 
 export const FORMS = { concept: "", glsl: "GLSL", spirv: "SPIR-V", rdna3: "RDNA3" };
 const state = { form: "all", words: "" };
@@ -48,7 +49,7 @@ export function drawReference(openExample) {
     return h("li", {}, h("div", {}, h("h4", {}, h("code", { text: one.name })), h("p", { text: t(one.en, one.zh) }), cost ? h("p", { class: "cost", text: t(`Cost: ${cost}`, `代价：${cost}`) }) : ""),
       h("div", {}, h("pre", {}, h("code", {}, coloured(one.form, one.code, one.form === "rdna3" && real && one.name[0] !== "_" ? unitOf(one.code) : ""))),
         one.form in NEXT ? names(t("Usually becomes", "通常变成"), NEXT[one.form], one.more) : "", names(t("Comes from", "来自"), one.form === "rdna3" ? "spirv" : "glsl", one.form === "glsl" ? [] : sources(one).map((other) => other.name)),
-        its.length ? h("p", { class: "leads" }, h("span", { text: t("See it in", "例子") }), its.map((name) => h("button", { type: "button", class: "link", text: name, onclick: () => openExample(name, one) }))) : ""));
+        its.length ? h("p", { class: "leads" }, h("span", { text: t("See it in", "例子") }), its.map((name) => h("button", { type: "button", class: "link plain-word", text: lesson(name).name, onclick: () => openExample(name, one) }))) : ""));
   };
   const draw = () => {
     const words = state.words.toLowerCase().split(/\s+/).filter(Boolean);

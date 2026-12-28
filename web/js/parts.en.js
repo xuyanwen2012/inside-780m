@@ -34,7 +34,7 @@ export const PARTS = {
     name: "Wave slots", like: "Like CPU hyper-threading, but 16 ways",
     facts: [["16", "slots on each SIMD, one wave in each"], ["0", "cycles lost when another wave takes over"]],
     text: "A wave gets a slot when it starts and keeps it until it ends, also while it waits. The slot remembers how far the wave has come, and its registers stay on the chip. When a CPU switches threads, it has to save the registers first. Here nothing is saved, the SIMD just picks another slot.",
-    tip: "See it: under Change the run, allow only 1 wave on each SIMD, then 16, and watch the lanes light up. ", go: ["execute/poly", "Run poly"],
+    tip: "See it: under Change the run, allow only 1 wave on each SIMD, then 16, and watch the lanes light up. ", go: ["execute/poly", "Run “Much arithmetic”"],
   },
   lanes: {
     name: "Vector unit", like: "32 CUDA cores",

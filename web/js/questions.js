@@ -98,12 +98,12 @@ export const QUESTIONS = {
     { right: 1,
       en: ["Each group has only 1 wave, few registers and no shared memory. How many groups fit on a WGP?", [
         ["16", "16 is the number of wave slots of one SIMD. A WGP has 4 SIMDs."],
-        ["64", "4 SIMDs with 16 slots each. Nothing else is in the way: in our recording of matmul, 64 groups were on a WGP at once."],
+        ["64", "4 SIMDs with 16 slots each. Nothing else is in the way: in our recording of a matrix multiply, 64 groups were on a WGP at once."],
         ["128", "That is one group for each KiB of shared memory, which these groups do not use. There are not even that many wave slots."],
       ]],
       zh: ["每组只有 1 个波次，寄存器用得少，也不用共享内存。一个 WGP 最多放几组？", [
         ["16 组", "16 是一个 SIMD 的波次位数，而一个 WGP 有 4 个 SIMD。"],
-        ["64 组", "4 个 SIMD，每个 16 个波次位。没有别的限制：在 matmul 的录像里，一个 WGP 上同时有 64 组。"],
+        ["64 组", "4 个 SIMD，每个 16 个波次位。没有别的限制：在矩阵乘的录像里，一个 WGP 上同时有 64 组。"],
         ["128 组", "这是按每 KiB 共享内存放一组算的，可这些组不用共享内存。波次位都没有这么多。"],
       ]] },
   ],
@@ -421,30 +421,30 @@ export const QUESTIONS = {
   axpy: [
     { right: 1,
       en: ["All data comes from DRAM. If you go from 4 waves to 16, does the vector unit get busy?", [
-        ["Yes, more than half the time", "More waves only help while there is bandwidth left. axpy needs 12 bytes for each multiply-add, so memory is full long before the lanes are."],
+        ["Yes, more than half the time", "More waves only help while there is bandwidth left. This shader needs 12 bytes for each multiply-add, so memory is full long before the lanes are."],
         ["Hardly", "Memory bandwidth is the limit. However many waves there are, data arrives at 86.5 GB/s. In the Run step, try fewer and more waves under Change the run."],
       ]],
       zh: ["数据都在内存里时，把波次从 4 个加到 16 个，向量单元会忙起来吗？", [
-        ["会，忙到一半以上", "还有带宽剩下时，多放波次才有用。axpy 每次乘加要 12 字节，通道还远没有忙起来，内存就已经满了。"],
+        ["会，忙到一半以上", "还有带宽剩下时，多放波次才有用。这个 shader 每次乘加要 12 字节，通道还远没有忙起来，内存就已经满了。"],
         ["几乎不会", "瓶颈是内存带宽。波次再多，数据也只能按 86.5 GB/s 送来。到“运行”那一步，在“改设置”里增减波次看看。"],
       ]] },
     { right: 2,
-      en: ["How many bytes does axpy move for each element?", [
+      en: ["y[i] = a * x[i] + y[i]: how many bytes does it move for each element?", [
         ["4", "4 is just one of the three numbers. x, y and the new y all travel."],
         ["8", "8 are the two loads. The store of the result needs bandwidth too."],
         ["12", "It reads x and y, 4 bytes each, and writes y, 4 bytes. That is 12 bytes for one multiply-add."],
       ]],
-      zh: ["axpy 每个元素要搬多少字节？", [
+      zh: ["y[i] = a * x[i] + y[i] 每个元素要搬多少字节？", [
         ["4", "4 只是三个数里的一个。x、y 和新的 y 都要搬。"],
         ["8", "8 是两次读取。写结果也要占带宽。"],
         ["12", "读 x 和 y 各 4 字节，再写 y 4 字节。一次乘加要搬 12 字节。"],
       ]] },
     { right: 1,
-      en: ["You make the multiply-add of axpy twice as fast. What happens to its time on large arrays?", [
+      en: ["You make the multiply-add of y[i] = a * x[i] + y[i] twice as fast. What happens to its time on large arrays?", [
         ["It halves", "It would halve if the time were spent computing. Here the lanes wait for data, and the data does not come any sooner."],
         ["Hardly anything", "The vector unit is already idle most of the time. Only moving fewer bytes helps, for example 16-bit floats."],
       ]],
-      zh: ["把 axpy 的乘加变快一倍。数组很大时，总时间会怎样？", [
+      zh: ["把 y[i] = a * x[i] + y[i] 里的乘加变快一倍。数组很大时，总时间会怎样？", [
         ["减半", "时间花在计算上才会减半。这里通道在等数据，而数据不会来得更早。"],
         ["几乎不变", "向量单元本来就大部分时间空着。只有少搬字节才有用，例如换成 16 位浮点数。"],
       ]] },
@@ -462,22 +462,22 @@ export const QUESTIONS = {
         ["接近 100 %", "波次够多、能填满空当时才行。只有一个波次时，每条乘加之后都要等。"],
       ]] },
     { right: 1,
-      en: ["What helps a single wave of poly most?", [
-        ["A larger cache", "poly loads one number and then computes for a long time. The cache is hardly used."],
+      en: ["A shader loads one number and computes with it 64 times. What helps a single wave of it most?", [
+        ["A larger cache", "It loads one number and then computes for a long time. The cache is hardly used."],
         ["Splitting the work into independent chains", "The next multiply-add waits 5 cycles for the last one. With several independent chains, there is always another one that can be issued."],
         ["Fewer registers", "Fewer registers make room for more waves. That does not speed up a wave that is alone."],
       ]],
-      zh: ["只有一个波次时，什么最能让 poly 变快？", [
-        ["更大的缓存", "poly 读一个数，然后算很久，几乎用不到缓存。"],
+      zh: ["一个 shader 读一个数，用它算 64 次。只有一个波次时，什么最能让它变快？", [
+        ["更大的缓存", "它读一个数，然后算很久，几乎用不到缓存。"],
         ["拆成几串互不依赖的计算", "下一条乘加要等上一条 5 个周期。有几串互不依赖的计算时，总有另一串可以发。"],
         ["少用寄存器", "少用寄存器是为了放更多波次。只有一个波次时，它不会因此变快。"],
       ]] },
     { right: 0,
-      en: ["poly does 128 operations and moves 8 bytes per element. With the data in DRAM and many waves, what is the limit?", [
+      en: ["A shader does 128 operations and moves 8 bytes per element. With the data in DRAM and many waves, what is the limit?", [
         ["Memory", "That is 16 operations per byte. Even at only 4.3 T/s of plain FP32 multiply-adds, the vector units would need about 50 per byte to be the limit."],
         ["The vector unit", "At 16 operations per byte, 86.5 GB/s feed only 1.4 T/s. The vector units could do 4.3."],
       ]],
-      zh: ["poly 每个元素做 128 次运算，搬 8 字节。数据在内存里、波次很多时，瓶颈是什么？", [
+      zh: ["一个 shader 每个元素做 128 次运算，搬 8 字节。数据在内存里、波次很多时，瓶颈是什么？", [
         ["内存", "每字节只有 16 次运算。就算只按普通 FP32 乘加的 4.3 T/s 算，也要每字节约 50 次，向量单元才会成为瓶颈。"],
         ["向量单元", "每字节 16 次运算，86.5 GB/s 只供得上 1.4 T/s，而向量单元能做 4.3 T/s。"],
       ]] },
@@ -485,11 +485,11 @@ export const QUESTIONS = {
   chase: [
     { right: 1,
       en: ["The data is in L2, 242 cycles away. How long do 4 loads take?", [
-        ["About 250 cycles", "That is the time of 4 loads sent together, as in the example together. Here each one has to wait for the address."],
+        ["About 250 cycles", "That is the time of 4 loads sent together. Here each one has to wait for the address."],
         ["About 1000 cycles", "The next address is inside the data that the last load brings back, so it cannot be sent early. The trips happen one after another."],
       ]],
       zh: ["数据在 L2，一趟 242 个周期。4 次读取要等多久？", [
-        ["约 250 个周期", "这是 4 次读取一起发出的时间，像 together 那个例子。这里每一次都得先等地址。"],
+        ["约 250 个周期", "这是 4 次读取一起发出的时间。这里每一次都得先等地址。"],
         ["约 1000 个周期", "地址在上一次读回来的数据里，没法提前发出，只能一趟一趟等。"],
       ]] },
     { right: 1,
@@ -504,12 +504,12 @@ export const QUESTIONS = {
         ["它测时钟", "时钟要从驱动读，或者用一串计算来推。到内存的指针追逐和 GPU 时钟关系不大。"],
       ]] },
     { right: 0,
-      en: ["You run chase with 16 waves instead of 1. What gets better?", [
+      en: ["Each load has to wait for the one before. You run 16 waves instead of 1. What gets better?", [
         ["The total work per second", "Every wave still waits for its four trips. But the waits of 16 waves overlap, so more gets done in the same time."],
         ["The time of each wave", "Each wave has the same four trips one after the other. Company does not shorten them."],
         ["Both", "Only the total gets better. A single wave takes as long as before, or a bit longer."],
       ]],
-      zh: ["chase 从 1 个波次加到 16 个。什么变好了？", [
+      zh: ["每次读取都要等上一次的结果。从 1 个波次加到 16 个，什么变好了？", [
         ["每秒完成的总量", "每个波次照样要等四趟，但 16 个波次的等待叠在一起，同样的时间里做完的更多。"],
         ["每个波次的时间", "每个波次还是要一趟接一趟走四次，别的波次来了也不会缩短。"],
         ["两样都变好", "变好的只有总量。单个波次和以前一样久，或者还久一点。"],
@@ -517,12 +517,12 @@ export const QUESTIONS = {
   ],
   together: [
     { right: 2,
-      en: ["The data is in L2 and there is 1 workgroup. How much less time than in chase does a wave spend waiting for its loads?", [
+      en: ["The data is in L2 and there is 1 workgroup. How much less does a wave wait if it sends its 4 loads at once, instead of each after the one before?", [
         ["The same", "The number of loads is the same, but the waits overlap instead of adding up."],
         ["1.3 times less", "1.3 times would mean that most of the waits still add up. With one wave, 4 trips turn into about 1."],
         ["About 4 times less", "The same number of loads, but 1 round trip instead of 4. The whole dispatch is only about 2.2× faster, because starting and storing take as long as before. On the real GPU with 1024 groups it is only 1.8× faster (16 µs against 28 µs), because other waves already fill part of the wait."],
       ]],
-      zh: ["数据在 L2，只有 1 个工作组。和 chase 相比，一个波次等读取的时间少多少？", [
+      zh: ["数据在 L2，只有 1 个工作组。4 次读取一起发，和等上一次回来再发相比，一个波次等的时间少多少？", [
         ["一样快", "读取的次数一样，但等待叠在一起，不再一次次相加。"],
         ["是它的 1/1.3", "1.3 倍意味着大部分等待还是相加的。只有一个波次时，4 趟变成约 1 趟。"],
         ["大约是它的 1/4", "读取的次数一样，等待的趟数从 4 变成 1。整个 dispatch 只快约 2.2 倍，因为启动和写结果花的时间没有变。真机上派发 1024 组时只快 1.8 倍（28 µs 对 16 µs），因为别的波次已经填上了一部分等待。"],
@@ -531,12 +531,12 @@ export const QUESTIONS = {
       en: ["On an idle GPU, a wave sends 8 loads at once instead of 1. How much longer does it wait?", [
         ["About 20 %", "The trips overlap almost completely. That is why loads should be sent early and together."],
         ["About 4 times", "That would be a queue of 8 loads that hardly overlap. The caches accept new requests while older ones are still on the way."],
-        ["8 times", "8 times is what you get if each load waits for the one before, as in chase."],
+        ["8 times", "8 times is what you get if each load waits for the one before."],
       ]],
       zh: ["GPU 不忙时，一个波次一次发 8 个读取，而不是 1 个。要多等多久？", [
         ["约 20 %", "这些来回几乎完全叠在一起。所以读取要早发、一起发。"],
         ["约 4 倍", "那意味着 8 次读取几乎不重叠。旧的请求还在路上时，缓存就能接新的。"],
-        ["8 倍", "8 倍是每次都等上一次回来的结果，就像 chase。"],
+        ["8 倍", "8 倍是每次都等上一次回来的结果。"],
       ]] },
     { right: 1,
       en: ["Which source code keeps the loads apart, so that they cannot be sent together?", [
@@ -805,11 +805,11 @@ export const QUESTIONS = {
     { right: 0,
       en: ["All 384 wave slots are taken. Does that mean that the GPU is busy?", [
         ["No", "The waves may all be waiting for memory. Taken slots only say that there is something to choose from. Look at how many lanes are working."],
-        ["Yes", "Slots hold waves, they do not compute. With chase, hundreds of waves are resident and only a few percent of the lanes do anything."],
+        ["Yes", "Slots hold waves, they do not compute. If every load waits for the one before, hundreds of waves are resident and only a few percent of the lanes do anything."],
       ]],
       zh: ["384 个波次位全占满了。GPU 是不是就很忙？", [
         ["不一定", "这些波次可能全在等内存。位置占满，只说明有波次可以挑。要看有多少条通道在算。"],
-        ["是", "波次位只是放着波次，不会计算。跑 chase 时放着几百个波次，却只有百分之几的通道在做事。"],
+        ["是", "波次位只是放着波次，不会计算。如果每次读取都要等上一次，GPU 上放着几百个波次，却只有百分之几的通道在做事。"],
       ]] },
     { right: 1,
       en: ["A dispatch is nearly done, and one last wave needs 2000 more cycles. What do the other 23 SIMDs do?", [

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Runs every example once on the real GPU and prints what came back, one line of JSON each.
 
-    try_examples.py rocky-ryzen    or: try_examples.py local
+    try_examples.py my-780m    or: try_examples.py local
 
 Takes the gpu-lab lock for each run, like the service, and stops at the first refusal or failure.
 """

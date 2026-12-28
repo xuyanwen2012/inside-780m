@@ -2,7 +2,7 @@
 # Puts host.py and the runner on the machine with the Radeon 780M, into ~/inside-780m-host. Needs no root and does not
 # use the GPU. The runner is compiled in the container image that gpu-counters/build.sh of radeon-780m has left there.
 #
-#   server/install_host.sh rocky-ryzen
+#   server/install_host.sh my-780m
 set -euo pipefail
 host=${1:?name of the machine}
 here=$(dirname "$(realpath "$0")")

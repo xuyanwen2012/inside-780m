@@ -247,8 +247,8 @@ export function drawBasics() {
   };
   const main = t("The main thread", "主线"), later = t("Details for later", "细节，以后再看");
   $("basics-here").replaceChildren(
-    h("h1", { text: t("The parts of a GPU, if you know a CPU", "懂 CPU 的人，怎样看懂 GPU 的部件") }),
-    h("p", { class: "lead", text: t("Waiting for data takes long, so a GPU keeps many waves at hand. Registers decide how many fit, and the hardware picks one in every cycle.", "等数据很久，所以 GPU 手上放着很多波次。放得下几个，看寄存器。每个周期轮到谁，由硬件来选。") }),
+    h("h1", { text: t("How a GPU works, if you know a CPU", "懂 CPU 的人，怎样看懂 GPU") }),
+    h("p", { class: "lead", text: t("The example is the Radeon 780M. Waiting for data takes long, so it keeps many waves of threads at hand. Registers decide how many fit, and the hardware picks one in every cycle.", "以 Radeon 780M 为例。等数据很久，所以 GPU 手上放着很多波次，也就是一捆捆的线程。放得下几个，看寄存器。每个周期轮到谁，由硬件来选。") }),
     h("nav", { class: "contents", "aria-label": t("Chapters", "小节") }, h("div", {}, h("h3", { text: main }), list(0, MAIN)), h("div", {}, h("h3", { text: later }), list(MAIN))),
     ...all.slice(0, MAIN).map(chapter), h("h2", { class: "part", text: later }), ...all.slice(MAIN).map((one, i) => chapter(one, i + MAIN)),
     h("section", { class: "chapter" }, h("h2", { text: t("Now watch it all at work", "现在看它们一起干活") }), h("p", { text: t("The best next step is to watch a shader run: 512 workgroups on the whole GPU, down to the number in each lane.", "下一步最值得看的是一个 shader 的运行：512 个工作组跑在整块 GPU 上，一直看到每条通道里的数。") }),

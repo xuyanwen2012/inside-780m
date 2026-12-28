@@ -1,5 +1,5 @@
 // One shader: its code in three forms, and the whole GPU running it.
-import { h, $, choice, slider, number } from "./dom.js";
+import { h, $, choice, menu, slider, number } from "./dom.js";
 import { EXAMPLES } from "../data/examples.js";
 import { COUNTED } from "../data/counted.js";
 import { lang, t } from "./lang.js";
@@ -13,6 +13,8 @@ import { compare } from "./compare.js";
 import { leave, watch } from "./watch.js";
 import { service, ask } from "./api.js";
 
+/** The examples that are in view at once. */
+const FIRST = ["axpy", "chase", "branch"];
 export const steps = () => [["compile", t("Code", "代码")], ["execute", t("Run", "运行")]];
 const saved = (() => { try { return JSON.parse(localStorage.getItem("inside-780m")) ?? {}; } catch { return {}; } })();
 const state = { name: "axpy", lanes: 32, own: null, draft: saved.draft ?? START_GLSL, params: null };
@@ -39,7 +41,7 @@ function moment() {
   if (pattern !== first.pattern) list.push(`x=${pattern}`);
   if (trips !== first.trips) list.push(`trips=${trips}`);
   const moved = time !== undefined && time !== state.params.opening;
-  if (moved || place.join() !== (state.params.home ?? [0, 0, 0]).join()) list.push(`wave=${place.join(".")}`);
+  if (state.params.asked) list.push(`wave=${place.join(".")}`);
   if (moved) list.push(`cycle=${Math.round(time)}`);
   return list.length ? `?${list.join("&")}` : "";
 }
@@ -74,7 +76,7 @@ export const seek = (name, test) => { state.name = name; state.lanes = 32; load(
 
 /** Where you write your own shader. Only the local service can compile it. `changed`: called when the text is no longer what was compiled. */
 function editor(changed = () => {}) {
-  if (!service) return h("p", { class: "note", text: t("Compiling your own code needs the local service: run server/serve.py of the project and open the address it prints. The 9 examples above work without it.", "编译自己的代码需要在电脑上打开本地服务：运行项目里的 server/serve.py，再打开它给出的地址。上面 9 个例子不需要它。") });
+  if (!service) return h("p", { class: "note", text: t("Compiling your own code needs the local service: run server/serve.py of the project and open the address it prints. The examples above work without it.", "编译自己的代码需要在电脑上打开本地服务：运行项目里的 server/serve.py，再打开它给出的地址。上面的例子不需要它。") });
   const text = h("textarea", { id: "glsl", spellcheck: "false", "aria-label": t("GLSL source", "GLSL 源码") }), error = h("pre", { class: "error", role: "alert" });
   text.value = state.draft;
   text.addEventListener("input", () => { state.draft = text.value; if (state.own) { state.own = null; load(); changed(); } try { localStorage.setItem("inside-780m", JSON.stringify({ draft: state.draft })); } catch { /* private window */ } });
@@ -177,13 +179,13 @@ export function render(next = step) {
   leave();
   if (!form) load();
   $("view-journey").dataset.step = step;
-  const names = [...Object.keys(PARAMS).map((name) => [name, name]), ...(service || state.name === "own" ? [["own", t("Your own", "自己写")]] : [])];
-  $("shader").replaceChildren(choice(t("Example", "例子"), names, state.name, pick),
+  // Three to begin with, the others in a menu.
+  const named = Object.keys(PARAMS).map((name) => [name, lessonOf(name).name]), first = named.filter(([name]) => FIRST.includes(name)), others = named.filter(([name]) => !FIRST.includes(name));
+  const inMenu = others.some(([name]) => name === state.name), more = menu("more", t("More examples", "更多例子"), [["", t("More examples", "更多例子")], ...others], inMenu ? state.name : "", (name) => { if (name) pick(name); });
+  more.classList.toggle("chosen", inMenu);
+  $("shader").replaceChildren(h("div", { class: "examples" }, choice(t("Example", "例子"), [...first, ...(service || state.name === "own" ? [["own", t("Your own", "自己写")]] : [])], state.name, pick), more),
     choice(t("Wave size", "波次宽度"), EXAMPLES[state.name]?.["64"] || state.own?.["64"] ? [[32, "32"], [64, "64"]] : [[32, "32"]], state.lanes, (lanes) => { const { groups, slots, level, pattern, trips } = state.params; state.lanes = lanes; load(); Object.assign(state.params, { groups, slots, level, pattern, trips }); location.hash = link(step); }));
-  $("shader").querySelectorAll(".choice:first-child button").forEach((button, i) => { button.title = names[i][0] === "own" ? "" : lessonOf(names[i][0]).title; });
-  const examples = $("shader").querySelector(".choice"), chosen = examples.querySelector("[aria-pressed=true]"); // on a phone the row scrolls
-  if (chosen) examples.scrollLeft = chosen.getBoundingClientRect().left - examples.getBoundingClientRect().left - 60;
-  $("step-title").textContent = state.name === "own" ? t("Write your own shader", "自己写一个 shader") : lesson().title;
+  $("step-title").replaceChildren(...(state.name === "own" ? [t("Write your own shader", "自己写一个 shader")] : [lesson().title, h("small", { text: `${state.name}.comp` })]));
   $("steps").replaceChildren(...STEPS.map(([id, text]) => h("a", { "data-step": id, text, "aria-current": id === step ? "step" : undefined })));
   $("step").replaceChildren(VIEWS[step]());
   $("onward").replaceChildren(step === "compile" && !state.missing ? h("a", { class: "main", "data-step": "execute", text: t("Run it on the whole GPU", "放到整块 GPU 上运行") }) : "");

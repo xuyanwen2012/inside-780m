@@ -11,8 +11,8 @@ An interactive explainer of an RDNA3 integrated GPU for people who know how a CP
 | 页面 | 内容 |
 |---|---|
 | 入门 | 12 小节，写给懂 CPU、没接触过 GPU 的人：两种 ALU、寄存器、EXEC、缓存、共享内存等，每节左边是 CPU，右边是这块 GPU，配一个能动手的小图 |
-| 芯片 | 整块 GPU 的结构图，点一块就放大：WGP、CU、SIMD、寄存器、共享内存、各级缓存。可以让五次读取同时出发，看谁先回来 |
-| 跟一个 shader 走 | 9 个例子，两步。“代码”：GLSL、SPIR-V、机器码并排。“运行”：时间轴、整块 GPU、一个波次和它的通道（1100 像素以上宽时在一屏里），可以改设置、拿两次运行来比。例子、设置、选中的波次和时刻写在网址里，用来比较的那次运行不写。打开本地服务后，可以自己写 GLSL |
+| 芯片 | 整块 GPU 的结构图，点一块就放大：WGP、CU、SIMD、寄存器、共享内存、各级缓存 |
+| 跟一个 shader 走 | 9 个例子，两步。“代码”：GLSL、SPIR-V、机器码并排。“运行”：先是整块 GPU 和一句结论，点一个波次再看它的代码、寄存器和时间线，可以改设置、拿两次运行来比。例子、设置、选中的波次和时刻写在网址里，用来比较的那次运行不写。打开本地服务后，可以自己写 GLSL |
 | 做实验 | 一次放得下多少工作组、内存通道、算力和内存的上限、时钟、Llama 的 counter |
 | 速查 | 26 个概念和 165 条 GLSL、SPIR-V、RDNA3，可以搜索，写明谁会变成谁，在哪个例子里能看到 |
 | 测验 | 87 道题，每个选项都写了为什么对或者为什么错。同样的题也出现在各个部件、例子、“运行”和实验旁边。答案记在浏览器里，可以重做答错的 |
@@ -21,7 +21,7 @@ An interactive explainer of an RDNA3 integrated GPU for people who know how a CP
 
 ```bash
 server/serve.py                      # 页面和编译器
-server/serve.py --gpu rocky-ryzen    # 还能在那台机器的 780M 上运行
+server/serve.py --gpu my-780m    # 还能在那台机器的 780M 上运行
 ```
 
 然后打开 <http://localhost:7800>。编译需要 `glslc`、`spirv-dis`、`g++`、Vulkan 头文件和 Mesa 的 RADV 驱动，不需要 AMD 显卡。运行还需要 lavapipe。
@@ -29,7 +29,7 @@ server/serve.py --gpu rocky-ryzen    # 还能在那台机器的 780M 上运行
 第一次在真机上运行之前，把运行程序装过去（只编译，不使用 GPU）：
 
 ```bash
-server/install_host.sh rocky-ryzen
+server/install_host.sh my-780m
 ```
 
 ## 在真机上运行时会发生什么
@@ -40,7 +40,7 @@ server/install_host.sh rocky-ryzen
 
 “数 counter” 用的是 gpu-guard 的 `capture.py --counters`，要先由人打开守护。启动服务时用 `--peer` 给出守护认识的这台电脑的地址，否则不能数。
 
-`server/try_examples.py rocky-ryzen` 把 9 个例子各跑一次，并核对结果。
+`server/try_examples.py my-780m` 把 9 个例子各跑一次，并核对结果。
 
 ## 哪些是真的，哪些是模型
 

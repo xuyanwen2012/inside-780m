@@ -71,7 +71,6 @@ function build() {
     part("dram", "dram", t("DRAM", "内存"), [750, 0, 450, 700], box(1118, 24, 70, 446, "body", 8), label(1153, 48, t("DRAM", "内存"), 20, "strong dark"), sticks),
     part("cpu", "cpu", "CPU", [850, 350, 350, 350], box(1118, 496, 70, 180, "body", 8), label(1153, 572, "CPU", 22, "strong"),
       [t("shares", "和 GPU"), t("DRAM", "共用内存")].map((text, i) => label(1153, 598 + i * 20, text, 14))),
-    s("g", { id: "racers" }),
   ];
 }
 
@@ -127,45 +126,6 @@ function select(id) {
 export const partOf = (kind) => (kind === "chip" ? "chip" : `chip/${document.querySelector(`#map [data-part^="${kind}"]`).dataset.part}`);
 export const showPart = (id) => { const wanted = id && $(`part-${id}`) ? id : "chip"; if (wanted !== show) select(wanted); };
 
-// The race: one read from each level leaves the same SIMD at the same moment.
-const paths = () => [
-  [t("Shared memory", "共享内存"), CHIP.ldsWait, [[893, 150], [893, 300]], "#3fc9ae"],
-  ["L0", CHIP.wait.L0, [[870, 150], [870, 244]], "#cdd8ff"],
-  ["GL1", CHIP.wait.GL1, [[900, 130], [965, 130]], "#a9baff"],
-  ["L2", CHIP.wait.L2, [[900, 100], [1055, 100]], "#7f9bff"],
-  [t("DRAM", "内存"), CHIP.wait.DRAM, [[900, 78], [1153, 78]], "#ff8f5a"],
-];
-let race = 0;
-function run() {
-  select("chip");
-  const pane = $("map").parentNode;
-  pane.scrollLeft = pane.scrollWidth;
-  $("trail").scrollIntoView({ block: "start" });
-  const RACE = paths(), id = ++race, rows = $("race"), start = performance.now(), slow = still() ? 0.001 : 9; // ms for one cycle
-  const dots = RACE.map(([, , , colour]) => s("circle", { r: 9, fill: colour, class: "racer" }));
-  const tags = RACE.map(([, , [, b]], i) => s("text", { x: b[0] - (i ? 14 : -14), y: b[1] + (i === 1 ? 22 : -12), "font-size": 19, "text-anchor": i ? "end" : "start", class: "strong tag" }));
-  $("racers").replaceChildren(...RACE.map(([, , [a, b], colour]) => s("path", { d: `M${a}L${b}`, stroke: colour, class: "track" })), ...dots, ...tags);
-  const bars = RACE.map(([name, , , colour]) => {
-    const bar = h("i", { style: `background:${colour}` }), value = h("b", { text: "0" });
-    return { bar, value, row: h("div", { class: "bar" }, h("span", { text: name }), h("div", {}, bar), value) };
-  });
-  rows.replaceChildren(...bars.map(({ row }) => row));
-  const frame = (now) => {
-    if (id !== race) return;
-    const cycle = (now - start) / slow;
-    RACE.forEach(([, wait, [a, b]], i) => {
-      const done = Math.min(1, cycle / wait), away = 1 - Math.abs(2 * done - 1);
-      dots[i].setAttribute("cx", a[0] + (b[0] - a[0]) * away);
-      dots[i].setAttribute("cy", a[1] + (b[1] - a[1]) * away);
-      bars[i].bar.style.width = `${(Math.min(cycle, wait) / CHIP.wait.DRAM) * 100}%`;
-      bars[i].value.textContent = `${Math.round(Math.min(cycle, wait))}${done === 1 ? t(" cycles, back", " 个周期，到了") : ""}`;
-      tags[i].textContent = done === 1 ? wait : "";
-    });
-    if (cycle < CHIP.wait.DRAM) requestAnimationFrame(frame);
-  };
-  requestAnimationFrame(frame);
-}
-
 export function start() {
   const map = $("map");
   redraw();
@@ -182,12 +142,9 @@ export function start() {
     if (event.key === "Enter" || event.key === " ") { event.preventDefault(); const id = event.target.dataset.part ?? "chip"; go(id); requestAnimationFrame(() => $(`part-${id}`)?.focus()); }
     if (event.key === "Escape") { const id = trail(show).at(-2)?.[0] ?? "chip"; go(id); requestAnimationFrame(() => ($(`part-${id}`) ?? map.querySelector("[tabindex='0']")).focus()); }
   });
-  $("run-race").addEventListener("click", run);
 }
 /** Draws the map again, in the language of now, where it was. */
 export function redraw() {
-  ++race;
   $("map").replaceChildren(...build().flat(9));
-  $("race").replaceChildren(h("p", { class: "mut", text: t("Press Go and watch the map above.", "按“出发”，看上面的芯片图。") }));
   select(show ?? "chip");
 }
