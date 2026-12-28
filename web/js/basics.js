@@ -161,7 +161,7 @@ const chapters = () => [
   ["dispatcher", t("Who hands out the work", "活由谁来分"),
     t("The operating system decides which thread runs on which core, and may move it.", "操作系统决定哪个线程在哪个核上跑，还可以搬走。"),
     t("Hardware. The command processor reads your commands, the dispatcher places whole workgroups wherever there is room. A wave stays in its slot until it ends: no time slices, no moving. Between two dispatches you say with a barrier what has to be finished.", "硬件。命令处理器读你的命令，派发器哪里有空就把整个工作组放到哪里。波次在自己的位置上待到结束：没有时间片，也不搬家。两个 dispatch 之间，由你用 barrier 说明什么必须先做完。"),
-    () => h("p", {}, h("a", { class: "main", href: "#dispatch", text: t("See what fits at once", "去看一次放得下多少") }))],
+    () => h("p", {}, h("a", { class: "main", href: "#labs/room", text: t("See what fits at once", "去看一次放得下多少") }))],
   ["special", t("Three shortcuts of the vector unit", "向量单元的三条捷径"),
     t("Has separate units for division, for vectors and, on newer chips, for matrices.", "除法、向量各有单元，较新的芯片还有矩阵单元。"),
     t("The same 32 lanes do nearly everything, with three special cases.", "几乎所有事都由同样的 32 条通道来做，但有三个特例。"),
@@ -180,6 +180,6 @@ export function drawBasics() {
     ...all.map(([id, title, cpu, gpu, figure], i) => h("section", { class: "chapter", id: `basics-${id}` }, h("h2", {}, h("span", { text: i + 1 }), title),
       h("div", { class: "versus" }, h("div", {}, h("h3", { text: t("A CPU core", "CPU 的一个核") }), h("p", { text: cpu })), h("div", { class: "gpu" }, h("h3", { text: t("This GPU", "这块 GPU") }), h("p", { text: gpu }))), figure(),
       h("dl", { class: "terms" }, TERMS.filter(([where]) => where === id).map(([, en, zh, , enText, zhText]) => h("div", {}, h("dt", { text: t(en, zh) }), h("dd", { text: t(enText, zhText) })))))),
-    h("section", { class: "chapter" }, h("h2", { text: t("Now watch it all at work", "现在看它们一起干活") }), h("p", { text: t("The best next step is the Execute view: 256 workgroups on the whole GPU, down to the number in each lane.", "下一步最值得看的是“执行”：256 个工作组跑在整块 GPU 上，一直看到每条通道里的数。") }),
+    h("section", { class: "chapter" }, h("h2", { text: t("Now watch it all at work", "现在看它们一起干活") }), h("p", { text: t("The best next step is to watch a shader run: 512 workgroups on the whole GPU, down to the number in each lane.", "下一步最值得看的是一个 shader 的运行：512 个工作组跑在整块 GPU 上，一直看到每条通道里的数。") }),
       h("div", { class: "row" }, h("a", { class: "main", href: "#execute/escape", text: t("Watch lanes go out one by one", "看通道一条一条灭掉") }), h("a", { class: "main plainer", href: "#chip", text: t("Look at the chip", "去看芯片") }), h("a", { class: "main plainer", href: "#quiz", text: t("Test yourself", "做测验") }))));
 }

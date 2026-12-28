@@ -19,29 +19,30 @@ const isStep = (name) => steps().some(([id]) => id === name);
 /** The address: a page and, after a slash, a place on it, for example #chip/wgp-0, #execute/poly-64 or #basics/exec. */
 const here = () => (location.hash.slice(1) || "chip").split("/");
 const VIEWS = ["chip", "basics", "journey", "labs", "quiz", "reference"];
-let known = "", target = null;
+let known = "";
+/** Where pages went that have been merged into others, so that old links still work. */
+const MOVED = { write: (place) => `compile/${place ?? "axpy"}`, count: (place) => `execute/${place ?? "axpy"}`, dispatch: () => "labs/room" };
+/** The experiment that explains a topic of the questions. */
+const LAB = { channels: "channels", roof: "roof", clock: "clock", dispatch: "room", count: "llama" };
 /** From a question to the place that explains it. */
 function goTo(topic) {
   if (topic in PARAMS) openExample(topic);
-  const isLab = ["channels", "roof", "clock"].includes(topic), isPart = !isLab && !isStep(topic) && !(topic in PARAMS);
-  target = isLab ? topic : null;
-  location.hash = isPart ? partOf(topic) : isLab ? "labs" : isStep(topic) ? topic : "write";
+  location.hash = LAB[topic] ? `labs/${LAB[topic]}` : topic in PARAMS ? "compile" : isStep(topic) ? topic : partOf(topic);
 }
 function route() {
   const [name, place] = here();
+  if (MOVED[name]) return location.replace(`#${MOVED[name](place)}`);
   const view = isStep(name) ? "journey" : VIEWS.includes(name) ? name : "chip";
   for (const id of VIEWS) $(`view-${id}`).hidden = id !== view;
   document.querySelectorAll("header nav a").forEach((link) => (link.dataset.view === view ? link.setAttribute("aria-current", "page") : link.removeAttribute("aria-current")));
   if (view === "chip") showPart(place);
   if (view === "basics" && !$("basics-here").children.length) drawBasics();
   if (view === "journey") { openAddress(place); render(name); }
-  if (view === "labs" && !$("labs-here").children.length) $("labs-here").append(...labs());
+  if (view === "labs") $("labs-here").replaceChildren(...labs(place));
   if (view === "reference") drawReference((name, entry) => { seek(name, (form, line) => uses(entry, form, line)); location.hash = "compile"; });
   if (view === "quiz") drawQuiz(goTo);
   if (known && known !== name) scrollTo(0, 0);
   if (view === "basics" && place) $(`basics-${place}`)?.scrollIntoView();
-  if (target) document.querySelector(`[data-topic=${target}]`)?.closest(".lab").scrollIntoView();
-  target = null;
   known = name;
 }
 
@@ -50,7 +51,7 @@ function retell() {
   translate();
   document.querySelectorAll("#language button").forEach((button) => button.setAttribute("aria-pressed", String(button.value === lang)));
   redraw();
-  $("labs-here").replaceChildren(); $("basics-here").replaceChildren();
+  $("basics-here").replaceChildren();
   known = "";
   route();
 }

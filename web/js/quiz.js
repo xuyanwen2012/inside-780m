@@ -7,7 +7,7 @@ import { PARAMS } from "./lessons.js";
 
 const KEY = "inside-780m-answers";
 const topicName = {
-  compile: () => t("Compile", "编译"), dispatch: () => t("Dispatch", "派发"), execute: () => t("Execute", "执行"), count: () => t("Count", "数一数"),
+  compile: () => t("Compiling", "编译"), dispatch: () => t("Dispatching", "派发"), execute: () => t("Running", "运行"), count: () => t("Counting", "计数"),
   channels: () => t("Memory channels", "内存通道"), roof: () => t("Memory or arithmetic", "内存还是计算"), clock: () => t("Clock", "时钟"),
 };
 const isExample = (topic) => topic in PARAMS;

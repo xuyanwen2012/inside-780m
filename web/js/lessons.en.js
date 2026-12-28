@@ -36,6 +36,6 @@ export const WORDS = {
   },
   escape: {
     title: "escape: every lane leaves the loop when it is done",
-    see: "Each thread computes one pixel of a Mandelbrot set. Lanes that are done switch off, but the wave goes round until its slowest lane is done. Watch the lanes go out in the Execute step.",
+    see: "Each thread computes one pixel of a Mandelbrot set. Lanes that are done switch off, but the wave goes round until its slowest lane is done. Watch the lanes go out in the Run step.",
   },
 };

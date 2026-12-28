@@ -1,11 +1,71 @@
-// Three experiments with numbers that were measured on the 780M.
-import { recorded } from "./journey.js";
-import { h, s, choice, slider } from "./dom.js";
+// Experiments with numbers that were measured on the 780M. One is shown at a time.
+import { h, s, choice, slider, still } from "./dom.js";
 import { quiz } from "./quiz.js";
-import { t } from "./lang.js";
-import { CHIP, channel } from "./model.js";
+import { lang, t } from "./lang.js";
+import { RECORDED } from "../data/recorded.js";
+import { CHIP, channel, fit, floors } from "./model.js";
 
 const lab = (title, intro, ...rest) => h("section", { class: "lab" }, h("h2", { text: title }), h("p", { text: intro }), ...rest);
+
+function room() {
+  const now = { vgprs: 208, lds: 37 * 1024, local: 256, lanes: 32, groups: 64 }; // a 4-bit linear layer of Llama
+  let round = 0, timer = 0;
+  const cells = [], picture = s("svg", { viewBox: "0 0 960 340", class: "scene", role: "img", "aria-label": t("Which workgroups are on each WGP", "每个 WGP 上放了哪些工作组") });
+  for (let wgp = 0; wgp < 6; ++wgp) {
+    const x = 10 + (wgp % 3) * 318, y = wgp < 3 ? 8 : 174;
+    picture.append(s("rect", { x, y, width: 306, height: 156, rx: 8, class: "cell" }), s("text", { x: x + 12, y: y + 20, "font-size": 16, class: "strong", text: `WGP ${wgp}` }),
+      ...[0, 1].map((cu) => s("g", {}, s("rect", { x: x + 6 + cu * 148, y: y + 28, width: 146, height: 122, rx: 6, class: "box" }), s("text", { x: x + 79 + cu * 148, y: y + 20, "text-anchor": "middle", "font-size": 13, text: cu ? "CU 1" : "" }))));
+    cells.push(Array.from({ length: 4 }, (_, simd) => Array.from({ length: 16 }, (_, slot) => {
+      const cell = s("rect", { x: x + 12 + simd * 71 + (simd >> 1) * 6 + (slot % 4) * 16, y: y + 48 + Math.floor(slot / 4) * 25, width: 14, height: 21, rx: 2, class: "lane" });
+      if (!slot) picture.append(s("text", { x: x + 43 + simd * 71 + (simd >> 1) * 6, y: y + 43, "text-anchor": "middle", "font-size": 12, text: `SIMD ${simd}` }));
+      picture.append(cell);
+      return cell;
+    })));
+  }
+  const head = h("p", { class: "now", role: "status" }), totals = h("div", { class: "totals" }), why = h("p", { class: "verdict" });
+  const tones = ["#ffd035", "#ff8f5a", "#7f9bff", "#3fc9ae", "#f4efe2", "#e0604c", "#c9a2ff", "#a8d08d"];
+  const draw = () => {
+    const plan = fit(now);
+    round = Math.min(round, Math.max(0, plan.rounds - 1));
+    const here = !plan.atOnce ? 0 : round === plan.rounds - 1 ? plan.last : plan.atOnce;
+    cells.forEach((simds, wgp) => {
+      simds.forEach((slots) => slots.forEach((cell, slot) => { cell.style.fill = ""; cell.classList.toggle("shut", slot >= plan.perSimd); }));
+      for (let cu = 0; cu < 2; ++cu) { // round the WGPs, first to one CU of each, then to the other
+        const home = cu * 6 + wgp, groups = Math.floor(here / 12) + (home < here % 12 ? 1 : 0);
+        for (let wave = 0; wave < groups * plan.wavesPerGroup; ++wave) {
+          const cell = simds[cu * 2 + (wave % 2)][Math.floor(wave / 2)];
+          if (cell) cell.style.fill = tones[(Math.floor(wave / plan.wavesPerGroup) * 2 + cu) % tones.length];
+        }
+      }
+    });
+    if (!plan.atOnce) {
+      head.textContent = t("Not even one workgroup fits: it wants more registers or shared memory than a CU has.", "一个工作组都放不下：它要的寄存器或共享内存比一个 CU 还多。"); totals.replaceChildren(); why.textContent = ""; return;
+    }
+    head.replaceChildren(h("b", { text: t(`Round ${round + 1} of ${plan.rounds}: `, `第 ${round + 1} 轮，共 ${plan.rounds} 轮：`) }), t(`${here} workgroups, with room for ${plan.atOnce}. A box is a CU. Cells of one colour in a box belong to one workgroup.`, `这一轮有 ${here} 个工作组，最多放 ${plan.atOnce} 个。一个框是一个 CU，框里同色的格子属于同一个工作组。`));
+    totals.replaceChildren(...[[plan.perSimd, t("waves fit on a SIMD", "个波次，每个 SIMD 放得下")], [plan.perWgp, t("workgroups fit on a WGP", "个工作组，每个 WGP 放得下")], [`${(plan.empty * 100).toFixed(0)} %`, t("of the room stays empty on average", "的位置，全程平均空着")]]
+      .map(([value, text]) => h("div", {}, h("b", { text: value }), h("span", { text }))));
+    // With both at the limit, more of one alone lets no further group on.
+    const stuck = (change) => fit({ ...now, ...change }).atOnce === plan.atOnce;
+    why.textContent = plan.limit !== "slots" && stuck({ vgprs: 8 }) && stuck({ lds: 0 }) ? t("Registers and shared memory run out together. Only using less of both lets more groups on.", "寄存器和共享内存同时用完。两样都少用，才能多放工作组。") : { registers: t("Registers run out first. With fewer variables alive at the same time, more waves fit.", "先用完的是寄存器。减少同时存活的变量，就能多放波次。"), shared: t("Shared memory runs out first.", "先用完的是共享内存。"), slots: t("Wave slots run out first, which is the best case.", "先用完的是波次位，这是最好的情况。") }[plan.limit];
+  };
+  const play = () => {
+    clearInterval(timer); round = 0; draw();
+    timer = setInterval(() => { if (!picture.isConnected || round >= fit(now).rounds - 1) return clearInterval(timer); ++round; draw(); }, still() ? 0 : Math.max(60, Math.min(700, 5000 / fit(now).rounds)));
+  };
+  const change = (key, scale = 1) => (value) => { now[key] = value * scale; clearInterval(timer); draw(); };
+  const sliders = {
+    groups: slider("groups", t("Workgroups", "工作组总数"), { min: 1, max: 1024, value: now.groups }, change("groups")),
+    vgprs: slider("vgprs", t("Registers per wave", "每个波次的寄存器"), { min: 8, max: 256, step: 8, value: now.vgprs }, change("vgprs")),
+    lds: slider("lds", t("Shared memory per group", "每组的共享内存"), { min: 0, max: 64, value: now.lds / 1024, format: (n) => `${n} KiB` }, change("lds", 1024)),
+    waves: slider("group-waves", t("Waves per group", "每组的波次"), { min: 1, max: 32, value: now.local / now.lanes, format: (n) => t(`${n}`, `${n} 个`) }, (n) => change("local")(n * now.lanes)),
+  };
+  const box = lab(t("What fits on the GPU at once", "GPU 上一次放得下多少"), t("A 4-bit linear layer of Llama: 64 workgroups, but only 12 fit at a time. In a capture on the hardware, five rounds start 12 groups each and the sixth starts 4, with most of the GPU empty. Try to get more groups on at once. Fewer registers alone do not help, and less shared memory alone does not either.", "Llama 的一个 4 位线性层：64 个工作组，一次只放得下 12 个。真机抓到的录像里，前五轮各启动 12 组，第六轮只启动 4 组，大半个 GPU 空着。试着让更多的组同时上去：只减寄存器没有用，只减共享内存也没有用。"),
+    h("div", { class: "controls" }, Object.values(sliders)),
+    h("div", { class: "dark" }, h("div", { class: "scroll" }, picture), head, h("button", { type: "button", class: "main", text: t("Play the rounds", "一轮一轮放"), onclick: play })), totals, why,
+    h("p", { class: "small", text: t("The picture assumes that a round ends completely before the next begins. The real dispatcher refills group by group.", "图上假设一轮全部结束才放下一轮。真实的派发器是一组结束就补一组。") }), quiz("dispatch"));
+  draw();
+  return box;
+}
 
 function channels() {
   let width = 32, height = 32;
@@ -64,4 +124,35 @@ function clock() {
     h("p", { class: "small", text: t("Measured on this machine on 2026-12-23.", "2026-12-23 在这台机器上实测。") }));
 }
 
-export const labs = () => [channels(), roof(), clock(), h("section", { class: "lab" }, recorded())];
+const bar = (name, share, tone, note) => h("div", { class: "bar" }, h("span", { text: name }), h("div", {}, h("i", { style: `width:${Math.min(100, share * 100)}%;background:${tone}` })), h("b", { text: note ?? `${(share * 100).toFixed(0)} %` }));
+
+function counters() {
+  const panel = h("div", {});
+  const show = (i) => {
+    const one = RECORDED[i], bytes = one.read + one.write;
+    const least = floors({ matrix: one.matrix, valu: one.valu, bytes, cycles: one.cycles });
+    const vector = one.matrix ? least.vector : one.valuBusy / 100;
+    const verdict = least.memory > 1.1 ? t("At the usual clock, moving these bytes takes longer than the arithmetic, so it waits for memory. Fewer instructions will not help, only moving less data will.", "平时的时钟下，搬完这些字节的时间比算完还长，所以它在等内存。指令再少也没有用，只能少搬数据。")
+      : one.matrix ? t("Memory needs only three tenths of the time, so it is not the limit. Matrix multiplies and other vector instructions take about seven tenths. For the rest, waves wait or slots are empty.", "内存只占三成，不是瓶颈。矩阵乘和其他向量指令加起来约七成，其余时间波次在等，或者位置空着。")
+      : t("The vector unit is always busy, and moving the data takes about as long. Both are at their limit, so going faster means computing less and also moving less.", "向量单元一直在忙，平时搬数据的时间也差不多一样长：两边都到了头，要快就得既少算、又少搬。");
+    const pipe = [["L0", one.hit[0]], ["GL1", one.hit[1]], ["L2", one.hit[2]]];
+    panel.replaceChildren(
+      h("div", { class: "dark pipe" }, pipe.map(([name, hit]) => h("div", {}, h("b", { text: name }), h("div", { class: "tank" }, h("i", { style: `height:${hit}%` })), h("span", { text: t(`${Math.round(hit)} % hits`, `命中 ${Math.round(hit)} %`) }))),
+        h("div", { class: "wide" }, h("b", { text: t("DRAM", "内存") }), h("strong", { text: `${(one.read / 1e6).toFixed(0)} MB` }), h("span", { text: t("read", "读") }), h("strong", { text: `${(one.write / 1e6).toFixed(0)} MB` }), h("span", { text: t("written", "写") }))),
+      h("p", { class: "verdict", text: verdict }),
+      h("h4", { text: t("Shortest possible time as a share of the real time", "时间下限占实际时间的多少") }),
+      one.matrix ? bar(t("Matrix multiply", "矩阵乘"), least.matrix, "var(--orange)") : "", bar(t("Vector instructions", "向量指令"), vector, "var(--hot)"), bar(t("DRAM, usual clock", "内存，平时的时钟"), least.memory, "var(--blue)"),
+      one.matrix ? h("p", { class: "note", text: t(`The counter VALU Busy claims that the vector unit was busy for only ${one.valuBusy} % of the time. Do not trust it: it counts a matrix multiply as 1 cycle, but it takes 34.`, `计数器 VALU Busy 说向量单元只忙了 ${one.valuBusy} %。不能信：它把一条矩阵乘算 1 个周期，实际占 34 个。`) }) : "");
+  };
+  show(0);
+  return lab(t("What limits a real model", "真实的模型卡在哪里"), t("Llama 3.2 1B reading 2048 tokens, counted by the hardware of a 780M. Pick another shader and see how the bottleneck changes.", "Llama 3.2 1B 读入 2048 个 token，由 780M 的硬件计数。换一个 shader，看瓶颈怎样变。"),
+    choice("shader", RECORDED.map((one, i) => [i, one.title[lang]]), 0, show), panel,
+    h("p", { class: "small", text: t("2026-12-23, Mesa 26.3.3, clock fixed at 938 MHz. The DRAM bar is converted to the usual 2.8 GHz. Above 100 % means waiting for memory.", "2026-12-23，Mesa 26.3.3，时钟固定在 938 MHz。内存一行按平时的 2.8 GHz 折算，超过 100 % 表示在等内存。") }), quiz("count"));
+}
+
+const LABS = [["room", () => t("What fits", "放得下多少"), room], ["channels", () => t("Memory channels", "内存通道"), channels], ["roof", () => t("Memory or arithmetic", "内存还是计算"), roof], ["clock", () => t("Clock", "时钟"), clock], ["llama", () => t("A real model", "真实的模型"), counters]];
+/** One experiment, and the way to the others. */
+export function labs(name) {
+  const [id, , show] = LABS.find(([one]) => one === name) ?? LABS[0];
+  return [h("nav", { class: "picks", "aria-label": t("Experiments", "实验") }, LABS.map(([one, title]) => h("a", { href: `#labs/${one}`, text: title(), "aria-current": one === id ? "page" : undefined }))), show()];
+}

@@ -422,11 +422,11 @@ export const QUESTIONS = {
     { right: 1,
       en: ["All data comes from DRAM. If you go from 4 waves to 16, does the vector unit get busy?", [
         ["Yes, more than half the time", "More waves only help while there is bandwidth left. axpy needs 12 bytes for each multiply-add, so memory is full long before the lanes are."],
-        ["Hardly", "Memory bandwidth is the limit. However many waves there are, data arrives at 86.5 GB/s. Try the slider in the Execute step."],
+        ["Hardly", "Memory bandwidth is the limit. However many waves there are, data arrives at 86.5 GB/s. Try fewer and more waves under Change the run."],
       ]],
       zh: ["数据都在内存里时，把波次从 4 个加到 16 个，向量单元会忙起来吗？", [
         ["会，忙到一半以上", "还有带宽剩下时，多放波次才有用。axpy 每次乘加要 12 字节，通道还远没有忙起来，内存就已经满了。"],
-        ["几乎不会", "瓶颈是内存带宽。波次再多，数据也只能按 86.5 GB/s 送来。到“执行”那一步拖动滑块看看。"],
+        ["几乎不会", "瓶颈是内存带宽。波次再多，数据也只能按 86.5 GB/s 送来。到“运行”那一步，在“改设置”里增减波次看看。"],
       ]] },
     { right: 2,
       en: ["How many bytes does axpy move for each element?", [

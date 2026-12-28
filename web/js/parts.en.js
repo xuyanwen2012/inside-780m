@@ -34,7 +34,7 @@ export const PARTS = {
     name: "Wave slots", like: "Like CPU hyper-threading, but 16 ways",
     facts: [["16", "for each SIMD"], ["0", "cycles to switch between waves"]],
     text: "Each slot holds a wave that has not finished, with its program counter and registers kept on the chip. Nothing has to be saved, so switching to another wave is free.",
-    tip: "See it: allow only 1 wave on each SIMD, then 16, and watch the lanes light up. ", go: ["execute/poly", "Open poly in Execute"],
+    tip: "See it: under Change the run, allow only 1 wave on each SIMD, then 16, and watch the lanes light up. ", go: ["execute/poly", "Run poly"],
   },
   lanes: {
     name: "Vector unit", like: "32 CUDA cores",

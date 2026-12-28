@@ -118,7 +118,7 @@ export function recording(name, form, code) {
       h("div", { class: "dark" }, strip,
         h("p", { class: "key" }, h("span", {}, h("i", { style: "background:#ffd035" }), t("waves on the GPU, recorded", "GPU 上的波次，录到的")), h("span", {}, h("i", { style: "background:#7f9bff;height:3px;vertical-align:middle" }), t("the model, same clock, data in DRAM", "模型，同样的时钟，数据在内存"))),
         map, say, rows,
-        h("p", { class: "key" }, Object.values(STATES).map(([kind, words]) => h("span", {}, h("i", { style: `background:${KINDS[kind].colour}` }), words()))),
+        h("p", { class: "key" }, [["valu", t("issuing instructions", "在发指令")], ["unit", t("starting up or queueing", "刚开始，或在排队")], ["memory", t("waiting for data or for stores to finish", "等数据，或等写内存完成")]].map(([kind, words]) => h("span", {}, h("i", { style: `background:${KINDS[kind].colour}` }), words))),
         h("p", { class: "small light", text: t(`WGP ${seen[0]}, SIMD ${seen[1]} (white frame). The hardware records single instructions on one SIMD only, elsewhere just the start and end of each wave. Dark ticks are instructions. Click a row to read them.`, `WGP ${seen[0]}，SIMD ${seen[1]}（白框）。硬件只在一个 SIMD 上录下每条指令，别处只有每个波次的开始和结束。深色小竖线是一条条指令，点一行就能读到。`) })),
       h("div", { class: "scroll" }, h("table", { class: "plain" }, h("thead", {}, h("tr", {}, ["", t("Recorded", "录到的"), t("Model", "模型")].map((text) => h("th", { scope: "col", text })))),
         h("tbody", {}, row(t("Cycles of the dispatch", "整个 dispatch 的周期"), trace.cycles, model.cycles), row(t("Cycles of a typical wave", "一个典型波次的周期"), median(waves.map(({ from, to }) => to - from)), median(model.waves.map(({ start, end }) => end - start))), row(t("Most waves at once", "同时最多几个波次"), most(real), most(ours))))),
