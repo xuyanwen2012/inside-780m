@@ -175,7 +175,7 @@ export function drawBasics() {
   const all = chapters();
   $("basics-here").replaceChildren(
     h("h1", { text: t("The parts of a GPU, if you know a CPU", "懂 CPU 的人，怎样看懂 GPU 的部件") }),
-    h("p", { class: "lead", text: t("You have heard of ALUs, registers, caches and hyper-threading. A GPU has all of them, but different in size, number and purpose. After these 12 short chapters, the rest of this page should read easily.", "ALU、寄存器、缓存、超线程，你都学过。GPU 里全都有，只是大小、数量和用处不一样。看完这 12 小节，这个网站的其他部分就读得懂了。") }),
+    h("p", { class: "lead", text: t("You know ALUs, registers, caches and hyper-threading. A GPU has all of them, but different in size, number and purpose.", "ALU、寄存器、缓存、超线程，你都学过。GPU 里全都有，只是大小、数量和用处不一样。") }),
     h("nav", { class: "contents", "aria-label": t("Chapters", "小节") }, h("ol", {}, all.map(([id, title]) => h("li", {}, h("a", { href: `#basics/${id}`, text: title }))))),
     ...all.map(([id, title, cpu, gpu, figure], i) => h("section", { class: "chapter", id: `basics-${id}` }, h("h2", {}, h("span", { text: i + 1 }), title),
       h("div", { class: "versus" }, h("div", {}, h("h3", { text: t("A CPU core", "CPU 的一个核") }), h("p", { text: cpu })), h("div", { class: "gpu" }, h("h3", { text: t("This GPU", "这块 GPU") }), h("p", { text: gpu }))), figure(),

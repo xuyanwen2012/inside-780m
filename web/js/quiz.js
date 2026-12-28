@@ -75,7 +75,7 @@ export function quiz(topic) {
   return h("section", { class: "quiz", "data-topic": topic }, title, body);
 }
 
-/** The Quiz page. `open(topic)` goes to where the page explains a topic. */
+/** The Quiz page. `open(id)` goes to where the page explains a question. */
 let now = null, unfolded = false;
 export function drawQuiz(open) {
   const title = h("h2", { tabindex: -1 }), body = h("div", {}), turn = h("div", { class: "turn" }), board = h("section", { class: "board" });
@@ -97,7 +97,7 @@ export function drawQuiz(open) {
     const at = ALL.indexOf(now), next = [...ALL.slice(at + 1), ...ALL.slice(0, at)].find((id) => !(id in answers));
     turn.replaceChildren(
       next ? h("button", { type: "button", class: now in answers ? "main" : "", text: now in answers ? t("Next question", "下一题") : t("Skip", "跳过"), onclick: () => go(next) }) : "",
-      now in answers ? h("button", { type: "button", class: "link", text: t("See it on the page", "去看讲它的地方"), onclick: () => open(find(now).topic) }) : "");
+      now in answers ? h("button", { type: "button", class: "link", text: t("See it on the page", "去看讲它的地方"), onclick: () => open(now) }) : "");
     board.replaceChildren(
       h("p", { class: "score" }, h("b", { text: `${done.length - wrong.length} / ${done.length}` }), h("span", { text: left ? t(`right so far, ${left} of ${ALL.length} questions left`, `目前答对的题数。共 ${ALL.length} 题，还剩 ${left} 题`) : t("right, and no questions left", "答对的题数，全部答完了") })),
       h("details", { open: unfolded, ontoggle: (event) => { unfolded = event.target.open; } }, h("summary", { text: t(`Pick one of the ${ALL.length} questions`, `从 ${ALL.length} 道题里挑一道`) }), ...groups().map(([name, topics]) => h("div", {}, h("h3", { text: name }), h("div", { class: "cells" }, (topics.length ? topics.flatMap(idsOf).filter((id) => !FIRST.includes(id)) : FIRST).map(cell))))),

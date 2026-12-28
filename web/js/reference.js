@@ -68,7 +68,6 @@ export function drawReference(openExample) {
   input.addEventListener("input", () => { state.words = input.value.trim(); draw(); });
   choose(); draw();
   $("reference-here").replaceChildren(h("h1", { text: t("Reference", "速查") }),
-    h("p", { text: t("The words, and the GLSL, SPIR-V and RDNA3 that you meet in compute shaders, and what becomes what. It is a selection, not the whole language.", "常用的概念，计算着色器里常见的 GLSL、SPIR-V 和 RDNA3，以及谁会变成谁。这是挑选过的，不是全部。") }),
     h("div", { class: "finder" }, h("label", { for: "look", text: t("Search", "搜索") }), input, h("div", { class: "choice", role: "group", "aria-label": t("Language", "哪一种") }, h("div", {}, chips))),
     index, count, list,
     h("p", { class: "small", text: t("“Becomes” was checked by compiling with RADV for the 780M. A different surrounding can give different instructions. Costs of multiply-adds, matrix multiplies and memory were measured, the others are those that the LLVM compiler assumes.", "“变成”一栏用 RADV 为 780M 实际编译核对过，换个上下文可能得到别的指令。乘加、矩阵乘和内存的代价是实测的，其余是 LLVM 编译器采用的数。") }));

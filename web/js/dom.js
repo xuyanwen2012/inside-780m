@@ -26,7 +26,6 @@ export function choice(label, options, chosen, change) {
   const show = (value) => buttons.forEach((button, i) => button.setAttribute("aria-pressed", String(options[i][0] === value)));
   box.append(h("div", {}, buttons));
   show(chosen);
-  box.show = show;
   return box;
 }
 

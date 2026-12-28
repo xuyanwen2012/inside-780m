@@ -5,6 +5,8 @@ import { UNITS, explain } from "./isa.js";
 import { coloured, entryOf, said } from "./code.js";
 
 const HUES = ["#ffd035", "#7f9bff", "#ff8f5a", "#3fc9ae", "#c9a2ff", "#a8d08d", "#ff9db0", "#6fd3ff"];
+/** Wide enough for the lines between the panes. */
+const WIRED = matchMedia("(min-width:1001px)");
 let open = false; // the declarations of SPIR-V
 
 /** `lookUp(form, name)` opens the reference. */
@@ -72,7 +74,7 @@ export function compare(form, program, lookUp) {
       if (!spirvCount) return [h("b", { text: t(`Line ${i}: `, `第 ${i} 行：`) }), t("nothing to execute here.", "这一行没有要执行的东西。")];
       const inside = its.spirv.some((n) => n >= body);
       return [h("b", { text: t(`Line ${i}: `, `第 ${i} 行：`) }), inside
-        ? t(`${spirvCount} SPIR-V instruction${spirvCount > 1 ? "s" : ""}, ${asmCount} machine instruction${asmCount === 1 ? "" : "s"}. A dashed line leads to what the compiler added, such as waits.`, `${spirvCount} 条 SPIR-V，${asmCount} 条机器指令。虚线连着的，是编译器为它加的，例如等待。`)
+        ? t(`${spirvCount} SPIR-V instruction${spirvCount > 1 ? "s" : ""}, ${asmCount} machine instruction${asmCount === 1 ? "" : "s"}.`, `${spirvCount} 条 SPIR-V，${asmCount} 条机器指令。`) + (WIRED.matches ? t(" A dashed line leads to what the compiler added, such as waits.", "虚线连着的，是编译器为它加的，例如等待。") : "")
         : t("a declaration. It is among the declarations of SPIR-V and makes no machine code by itself.", "这是声明，在 SPIR-V 的声明里，本身不产生机器码。")];
     }
     if (kind === "spirv") {
@@ -96,7 +98,7 @@ export function compare(form, program, lookUp) {
     words.replaceChildren(...sentence(kind, i, its));
     for (const [name, pane] of Object.entries(panes)) {
       const first = its[name].map((n) => rows[name][n]).find((node) => node?.isConnected);
-      if (name !== kind && first) reveal(pane, first);
+      if ((name !== kind || !shown) && first) reveal(pane, first);
     }
     draw();
   }
@@ -112,7 +114,7 @@ export function compare(form, program, lookUp) {
   function draw() {
     if (!chosen || !box.isConnected) return;
     const frame = board.getBoundingClientRect(), { its } = chosen;
-    if (getComputedStyle(wires).display === "none") return wires.replaceChildren();
+    if (!WIRED.matches) return wires.replaceChildren();
     const place = (name, n) => {
       const node = rows[name][n]?.isConnected ? rows[name][n] : name === "spirv" && !open && n < body ? fold : null;
       if (!node) return null;
@@ -140,7 +142,8 @@ export function compare(form, program, lookUp) {
   const box = h("div", { class: "compare" }, h("div", { class: "words" }, words, h("p", { class: "hint", text: t("Point at any line. Click to keep it, click again to let go.", "指着任何一行看。点一下固定，再点一下松开。") })), board);
   box.addEventListener("keydown", (event) => { if (event.key === "Escape") { pinned = null; show(chosen.kind, chosen.i); } });
   for (const pane of Object.values(panes)) pane.addEventListener("scroll", draw, { passive: true });
-  new ResizeObserver(draw).observe(board);
+  let shown = false; // Only what is on the page can be scrolled to.
+  new ResizeObserver(() => { if (shown) return draw(); show(chosen.kind, chosen.i); shown = true; }).observe(board);
   lineUp();
 
   const most = program.code.find((one) => one.matrix) ?? program.code.find((one) => one.unit === "vmem") ?? program.code[0];

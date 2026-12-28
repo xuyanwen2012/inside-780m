@@ -2,7 +2,8 @@
 export const WORDS = {
   axpy: {
     title: "axpy: the simplest one",
-    see: "Two loads, one multiply-add, one store. Only one instruction computes, the rest moves data.",
+    see: "Each thread computes y[i] = a × x[i] + y[i]. A group of 64 threads runs as two waves of 32. Each wave does two loads, one multiply-add and one store for all its threads at once.",
+    see64: "Each thread computes y[i] = a × x[i] + y[i]. A group of 64 threads runs as one wave of 64, which does two loads, one multiply-add and one store for all of them at once.",
   },
   poly: {
     title: "poly: load once, compute 64 times",
@@ -30,7 +31,7 @@ export const WORDS = {
     see: "The cooperative matrix becomes one v_wmma instruction, surrounded by many more loads and stores.",
   },
   odd: {
-    title: "odd: 48 threads do not fill two waves",
+    title: "odd: 48 threads do not fill the lanes",
     see: "The code is axpy, only the group has 48 threads. It takes 2 waves of 32, and the second one has 16 lanes without a thread. They cost the same time as working lanes.",
     see64: "A single wave of 64 carries the 48 threads, and 16 of its lanes have none.",
   },

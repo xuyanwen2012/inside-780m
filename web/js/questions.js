@@ -422,7 +422,7 @@ export const QUESTIONS = {
     { right: 1,
       en: ["All data comes from DRAM. If you go from 4 waves to 16, does the vector unit get busy?", [
         ["Yes, more than half the time", "More waves only help while there is bandwidth left. axpy needs 12 bytes for each multiply-add, so memory is full long before the lanes are."],
-        ["Hardly", "Memory bandwidth is the limit. However many waves there are, data arrives at 86.5 GB/s. Try fewer and more waves under Change the run."],
+        ["Hardly", "Memory bandwidth is the limit. However many waves there are, data arrives at 86.5 GB/s. In the Run step, try fewer and more waves under Change the run."],
       ]],
       zh: ["数据都在内存里时，把波次从 4 个加到 16 个，向量单元会忙起来吗？", [
         ["会，忙到一半以上", "还有带宽剩下时，多放波次才有用。axpy 每次乘加要 12 字节，通道还远没有忙起来，内存就已经满了。"],
@@ -695,12 +695,12 @@ export const QUESTIONS = {
         ["没有区别", "只要通道之间不一样，就有区别。散开的话，几乎每个波次里都会有一个要转满 32 圈的像素。"],
       ]] },
     { right: 1,
-      en: ["Which instruction switches off the lanes that are done?", [
+      en: ["With waves of 32, which instruction switches off the lanes that are done?", [
         ["s_cbranch_scc1", "A branch moves the whole wave. It jumps back as long as any lane still has work."],
         ["s_and_not1_wrexec_b32", "It removes the lanes that are done from EXEC and keeps the new mask. If any lane is left, SCC is 1 and the branch after it goes round again."],
         ["v_cmp_lt_f32", "It only finds out which lanes are done, one bit for each. Nothing is switched off until EXEC is written."],
       ]],
-      zh: ["哪条指令把算完的通道关掉？", [
+      zh: ["波次宽 32 时，哪条指令把算完的通道关掉？", [
         ["s_cbranch_scc1", "跳转带着整个波次走。只要还有通道没算完，它就跳回去。"],
         ["s_and_not1_wrexec_b32", "它把算完的通道从 EXEC 里去掉，并留下新的掩码。只要还剩通道，SCC 就是 1，后面的跳转就再转一圈。"],
         ["v_cmp_lt_f32", "它只是查出哪些通道算完了，每条通道 1 位。写了 EXEC 才会真的关掉。"],
