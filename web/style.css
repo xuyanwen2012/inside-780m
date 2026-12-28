@@ -124,7 +124,7 @@ input[type=range]{width:100%;height:36px;margin:0;accent-color:light-dark(#16151
 #bar .choice>span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}#bar #steps a{padding-inline:14px}.side .result{max-width:104px}
 #step-title small{font:400 14px var(--mono,monospace);color:var(--mut);margin-left:12px}
 /* the GPU alone, until somebody asks for one wave */
-.watch:not(.near) :is(.of-wave,.one,.values,.gantt,.sub),.watch:not(.near) .menu:has(#speed),.near .of-gpu{display:none!important}
+.watch:not(.near) .stagegpu :is(.of-wave,.one,.values,.gantt,.sub),.watch:not(.near) .menu:has(#speed),.near .of-gpu{display:none!important}
 .guide{display:flex;flex-wrap:wrap;gap:10px 28px;align-items:center;margin-bottom:10px}.guide p{margin:0;flex:1 1 420px;max-width:62em;font-size:15px;line-height:1.5}.watch .bench .guide button{min-height:40px}
 .watch:not(.near) .verdict{font-size:19px}.watch:not(.near) .wgps .picked{box-shadow:none;stroke:none}.watch:not(.near) .wgps .kin{stroke:none}.watch .wgps{margin-top:10px}
 @media(min-width:1100px){.watch:not(.near) .stagegpu{height:auto;padding-bottom:16px}.watch:not(.near) .bench{display:block}.watch:not(.near) .bench .wgps{gap:12px}.watch:not(.near) .wgps>.wgp svg{max-height:clamp(110px,calc((100dvh - 530px)/2),300px)}.watch:not(.near) .wgps>.wgp text{font-size:11.5px}.watch:not(.near) .bench .key{font-size:13px}}
