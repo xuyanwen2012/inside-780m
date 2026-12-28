@@ -15,12 +15,18 @@ function bargain() {
   const compute = 40, wait = CHIP.wait.L2, rows = h("div", { class: "turns" }), words = note();
   const draw = (n) => {
     const span = 2 * (compute + wait), round = Math.max(compute + wait, n * compute);
-    rows.replaceChildren(...Array.from({ length: n }, (_, i) => h("div", {}, h("span", { text: i }), h("div", {}, [0, 1, 2].map((k) => { const from = i * compute + k * round; return from < span ? h("i", { style: `left:${(from / span) * 100}%;width:${(Math.min(compute, span - from) / span) * 100}%` }) : ""; })))));
-    const busy = Math.min(1, (n * compute) / (compute + wait));
-    words.replaceChildren(h("b", { text: t(`The unit is busy ${Math.round(busy * 100)} % of the time. `, `单元有 ${Math.round(busy * 100)} % 的时间在忙。`) }), n === 1 ? t("One wave alone waits most of the time.", "只有一个波次时，大部分时间在等。") : busy < 1 ? t("Nobody waits less than before, but the waits overlap.", "谁都没有少等，只是等待叠在了一起。") : t("The gaps are full. More waves would only queue.", "空当填满了，再多的波次也只是排队。"));
+    const turns = (i) => [0, 1, 2].map((k) => { const from = i * compute + k * round; return from < span ? h("i", { style: `left:${(from / span) * 100}%;width:${(Math.min(compute, span - from) / span) * 100}%` }) : ""; });
+    const all = Array.from({ length: n }, (_, i) => i);
+    rows.replaceChildren(...all.map((i) => h("div", {}, h("span", { text: t(`Wave ${i}`, `波次 ${i}`) }), h("div", {}, turns(i)))),
+      h("div", { class: "unit" }, h("span", { text: t("The unit", "计算单元") }), h("div", {}, all.map(turns))));
+    const busy = Math.min(1, (n * compute) / (compute + wait)), percent = Math.round(busy * 100);
+    words.replaceChildren(h("b", { text: t(`The unit computes ${percent} % of the time. `, `计算单元有 ${percent} % 的时间在算。`) }), n === 1 ? t("While wave 0 waits for its data, nobody else is there to compute. Now add waves.", "波次 0 等数据的时候，没有别人可以算。把滑块往右拖，多放几个波次。")
+      : busy < 1 ? t(`Each wave still waits ${wait} cycles, no less than before. But now others compute in the meantime.`, `每个波次还是要等 ${wait} 个周期，一点没有变短。但它等的时候，别的波次在算。`) : t("There are no gaps left. More waves would only wait for their turn.", "已经没有空当了。再多的波次，也只是排队等着轮到自己。"));
   };
   draw(1);
-  return h("div", { class: "dark" }, slider("turns", t("Waves on one vector unit", "一个向量单元上的波次"), { min: 1, max: 12, value: 1 }, draw), rows, words, h("p", { class: "small light", text: t("Yellow: computing for 40 cycles. Dark: waiting 242 cycles for the L2 cache.", "黄色是在算，40 个周期。深色是在等 L2 缓存，242 个周期。") }));
+  return h("div", { class: "dark" }, slider("turns", t("Waves that share one compute unit", "几个波次共用一个计算单元"), { min: 1, max: 12, value: 1 }, draw),
+    h("p", { class: "key" }, [["#ffd035", t(`computing, ${compute} cycles`, `在算，${compute} 个周期`)], ["#34457f", t(`waiting for data, ${wait} cycles`, `在等数据，${wait} 个周期`)], ["#262420", t("the unit has nothing to do", "计算单元空着")]].map(([colour, text]) => h("span", {}, h("i", { style: `background:${colour}` }), text)), h("span", { text: t("Time runs from left to right", "从左到右是时间") })),
+    rows, words);
 }
 
 /* 2. Thread, wave, lane, workgroup */
@@ -124,8 +130,8 @@ const table = (head, rows) => h("div", { class: "scroll" }, h("table", { class: 
 
 const chapters = () => [
   ["bargain", t("Why a GPU looks the way it does", "GPU 为什么长成这样"),
-    t("Makes one thread fast. Large caches, branch prediction and out-of-order execution all hide the wait for memory from that thread.", "让一个线程尽量快。大缓存、分支预测、乱序执行，都是为了不让这个线程感到在等内存。"),
-    t("Leaves the wait as long as it is and keeps other work ready. The space that a CPU spends on hiding waits goes into arithmetic units and registers.", "等待该多长就多长，但总备着别的活。CPU 用来掩盖等待的面积，在这里换成了运算单元和寄存器。"), bargain],
+    t("Data from memory takes hundreds of cycles to arrive. A CPU tries to spare its one thread that wait: with large caches, branch prediction and out-of-order execution.", "从内存拿数据要等几百个周期。CPU 想办法让手上这个线程少等：用大缓存、分支预测、乱序执行。"),
+    t("A GPU does not make the wait shorter. While some threads wait, others compute. For that it keeps many threads on the chip, in bundles of 32 that are called waves.", "GPU 不缩短等待。一些线程在等的时候，换另一些来算。为此它在芯片上同时放着很多线程，每 32 个捆在一起，叫一个波次。"), bargain],
   ["words", t("Thread, wave, lane, workgroup", "线程、波次、通道、工作组"),
     t("A thread has its own program counter and is scheduled alone. SIMD is something the thread does with special instructions such as AVX.", "一个线程有自己的程序计数器，单独被调度。SIMD 是线程用 AVX 之类的特殊指令做的事。"),
     t("You write a program for one thread. The hardware ties 32 of them into a wave with one program counter, so the SIMD is there without your writing it.", "你写的是一个线程的程序。硬件把 32 个线程捆成一个波次，共用一个程序计数器。所以不用你写，它就是 SIMD。"), finder],
