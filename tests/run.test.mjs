@@ -6,8 +6,9 @@ import { TIMED } from "../web/data/timed.js";
 import { asFloat, assemble, floatToHalf, halfToFloat, ones, runGroup } from "../web/js/emulate.js";
 import { during, follow, measure, play, stepAt } from "../web/js/gpu.js";
 import { PATTERNS, setupOf } from "../web/js/inputs.js";
-import { parse } from "../web/js/isa.js";
+import { explain, parse } from "../web/js/isa.js";
 import { CHIP } from "../web/js/model.js";
+import { costs } from "../web/js/recording.js";
 
 const near = (value, wanted, share, what) => assert.ok(Math.abs(value / wanted - 1) <= share, `${what}: ${value} is not within ${share * 100} % of ${wanted}`);
 const forms = Object.entries(EXAMPLES).flatMap(([name, both]) => Object.values(both).map((form) => ({ name, form, code: parse(form.isa).code, lanes: form.lanes, threads: form.local[0] })));
@@ -164,3 +165,16 @@ test("writing everything down gives the same run", () => each((one, what) => {
 }));
 
 test("16-bit numbers", () => { for (const value of [0, 1, 2, 0.5, -3, 1.25, 100]) assert.equal(halfToFloat(floatToHalf(value)), value); });
+test("the costs of the instructions add up to the life of a wave", async () => {
+  for (const one of forms.filter(({ lanes }) => lanes === 32)) {
+    const { default: trace } = await import(`../web/data/traces/${one.name}.js`), detail = trace.detail.waves.map(({ wave, steps }) => ({ from: trace.waves[wave][0], to: trace.waves[wave][1], steps }));
+    const { start, each, times, end } = costs(detail, one.code.length);
+    near(start + end + each.reduce((a, b) => a + b, 0), detail.reduce((sum, { from, to }) => sum + to - from, 0) / detail.length, 1e-9, one.name);
+    assert.ok(start > 0 && end >= 0 && each.every((value) => value >= 0) && Math.abs(times.at(-1) - 1) < 1e-9, one.name); // every wave comes to s_endpgm once
+  }
+});
+test("what switches lanes off and on again says so, and leaving a loop belongs to its condition", () => {
+  const words = (name, op) => explain(forms.find((one) => one.name === name && one.lanes === 32).code.find(({ text }) => text.startsWith(op)));
+  assert.match(words("escape", "s_mov_b32 exec_lo"), /all lanes on/); assert.match(words("escape", "s_or_b32"), /done/); assert.match(words("branch", "s_and_not1_b32 exec_lo"), /Swaps/);
+  for (const { form, code } of forms.filter(({ name }) => name === "escape")) { const spirv = form.spirv.split("\n").filter((line) => line.trim()); for (const one of code) if (/saveexec|wrexec|^s_or_b/.test(one.op)) assert.match(spirv[form.origins[one.at].from[0]], /OpBranchConditional/, one.text); }
+});

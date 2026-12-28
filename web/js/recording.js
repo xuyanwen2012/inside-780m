@@ -1,8 +1,10 @@
 // What really happened: a thread trace of the example, taken on a Radeon 780M, next to the model.
-import { h, KINDS, number } from "./dom.js";
+import { h, hint, KINDS, number } from "./dom.js";
 import { t } from "./lang.js";
 import { setupOf } from "./inputs.js";
 import { follow, latest, play } from "./gpu.js";
+import { explain } from "./isa.js";
+import { coloured } from "./code.js";
 
 const LOAD = { axpy: () => import("../data/traces/axpy.js"), poly: () => import("../data/traces/poly.js"), chase: () => import("../data/traces/chase.js"), together: () => import("../data/traces/together.js"), share: () => import("../data/traces/share.js"), branch: () => import("../data/traces/branch.js"), matmul: () => import("../data/traces/matmul.js"), odd: () => import("../data/traces/odd.js"), escape: () => import("../data/traces/escape.js") };
 const STATES = { idle: ["launch", () => KINDS.launch.name()], issuing: ["valu", () => t("issuing instructions", "在发指令")], waiting: ["memory", () => t("waiting, mostly for data", "在等，多半是等数据")], stalled: ["unit", () => t("unit busy, queueing", "单元正忙，排队")], store: ["store", () => KINDS.store.name()] };
@@ -13,6 +15,20 @@ export function filled(waves, cycles, pieces) {
   const step = cycles / pieces, list = new Float64Array(pieces);
   for (const [from, to] of waves) for (let i = Math.floor(from / step); i < pieces && i * step < to; ++i) list[i] += (Math.min(to, (i + 1) * step) - Math.max(from, i * step)) / step;
   return list;
+}
+/**
+ * Where the time of a wave went, as the mean of the waves recorded in detail: `start` cycles until its first instruction,
+ * `each` cycles between the instruction before and this one, all rounds of a loop added up, `times` how often it was issued,
+ * and `end` cycles from the last one until the slot is free.
+ */
+export function costs(detail, count) {
+  const each = new Array(count).fill(0), times = new Array(count).fill(0), share = 1 / detail.length;
+  let start = 0, end = 0;
+  for (const { from, to, steps } of detail) {
+    start += (steps[0][0] - from) * share; end += (to - steps.at(-1)[0]) * share;
+    steps.forEach(([cycle, at], i) => { times[at] += share; if (i) each[at] += (cycle - steps[i - 1][0]) * share; });
+  }
+  return { start, each, times, end };
 }
 const median = (list) => [...list].sort((a, b) => a - b)[list.length >> 1];
 
@@ -97,6 +113,38 @@ export function recording(name, form, code) {
       const mine = detail.find((wave) => wave.slot === slot && wave.from <= time && time < wave.to), step = mine?.steps.findLast(([cycle]) => cycle <= time), state = mine && latest(mine.parts, time, "from")?.state;
       say.replaceChildren(h("b", { text: t(`Cycle ${number(time)}, ${on} of 384 slots taken. `, `第 ${number(time)} 个周期，384 个波次位用了 ${on} 个。`) }), mine ? t(`Slot ${slot}: ${STATES[state][1]()}${step ? ". Last instruction: " : "."}`, `波次位 ${slot}：${STATES[state][1]()}${step ? "。上一条指令：" : "。"}`) : t(`Nothing recorded in slot ${slot} now.`, `波次位 ${slot} 现在没有录到指令。`), mine && step ? h("code", { text: code[step[1]].text }) : "");
     };
+    // Every wave of the dispatch at once: a line for each slot, time from left to right.
+    const whole = h("canvas", { class: "whole", role: "img", "aria-label": t("Every wave of the dispatch: its slot from top to bottom, time from left to right", "这次 dispatch 的每个波次：上下是波次位，左右是时间") });
+    const topOf = (simd) => simd * 18 + (simd >> 2) * 6, HIGH = topOf(23) + 16;
+    const drawWhole = () => {
+      if (!whole.clientWidth) return;
+      const [pen, width] = pencil(whole, HIGH), scale = width / trace.cycles;
+      places.forEach((mine, place) => {
+        const y = topOf(place >> 4) + (place % 16);
+        pen.fillStyle = "#2b2925"; pen.fillRect(0, y, width, 1);
+        [...mine].sort((a, b) => a.from - b.from).forEach((wave, i) => { pen.fillStyle = i % 2 ? "#c79a1c" : "#ffd035"; pen.fillRect(wave.from * scale, y, Math.max(0.6, (wave.to - wave.from) * scale), 1); });
+      });
+    };
+    const under = (event) => {
+      const area = whole.getBoundingClientRect(), y = event.clientY - area.top, cycle = ((event.clientX - area.left) / area.width) * trace.cycles;
+      const simd = Array.from({ length: 24 }, (_, i) => i).find((i) => y >= topOf(i) && y < topOf(i) + 16);
+      return simd === undefined ? null : { simd, slot: Math.floor(y - topOf(simd)), cycle };
+    };
+    hint(whole, (event) => {
+      const here = under(event);
+      if (!here) return "";
+      const wave = places[here.simd * 16 + here.slot].find(({ from, to }) => from <= here.cycle && here.cycle < to), where = t(`WGP ${here.simd >> 2}, SIMD ${here.simd % 4}, slot ${here.slot}`, `WGP ${here.simd >> 2}，SIMD ${here.simd % 4}，波次位 ${here.slot}`);
+      return `${where}\n${wave ? t(`a wave from cycle ${number(wave.from)} to ${number(wave.to)}: ${number(wave.to - wave.from)} cycles`, `一个波次，第 ${number(wave.from)} 到 ${number(wave.to)} 个周期：共 ${number(wave.to - wave.from)} 个`) : t("empty", "空着")}`;
+    });
+    whole.addEventListener("click", (event) => { const here = under(event); if (here) go(here.cycle); });
+
+    // Which instruction the time of a wave goes to.
+    const cost = costs(detail, code.length), longest = Math.max(cost.start, cost.end, ...cost.each);
+    const kindOf = (one) => (one.waits || one.barrier ? "memory" : one.unit === "valu" ? "valu" : "issue");
+    const bar = (what, value, kind, times = 0) => h("li", {}, h("code", {}, what), h("div", {}, h("i", { style: `width:${(value / longest) * 100}%;background:${KINDS[kind].colour}` })), h("b", { text: value < 0.05 ? "–" : value.toFixed(value < 10 ? 1 : 0) }), h("small", { text: times > 1.05 ? `× ${times.toFixed(1)}` : "" }));
+    const list = h("ol", { class: "costs" }, bar(t("until the first instruction", "到第一条指令"), cost.start, "launch"),
+      code.map((one, at) => { if (!cost.times[at]) return ""; const line = bar(coloured("rdna3", one.text, one.unit), cost.each[at], kindOf(one), cost.times[at]); hint(line, () => explain(one)); return line; }),
+      bar(t("until its slot is free", "到让出波次位"), cost.end, "store"));
     const go = (cycle) => { time = cycle; draw(); };
     const seek = (event) => { const area = strip.getBoundingClientRect(); go(((event.clientX - area.left) / area.width) * wide); };
     strip.addEventListener("pointerdown", (event) => { strip.setPointerCapture(event.pointerId); seek(event); });
@@ -124,8 +172,13 @@ export function recording(name, form, code) {
         h("tbody", {}, row(t("Cycles of the dispatch", "整个 dispatch 的周期"), trace.cycles, model.cycles), row(t("Cycles of a typical wave", "一个典型波次的周期"), median(waves.map(({ from, to }) => to - from)), median(model.waves.map(({ start, end }) => end - start))), row(t("Most waves at once", "同时最多几个波次"), most(real), most(ours))))),
       h("p", {}, h("b", { text: off < 0 ? t(`The model is ${percent} too fast. `, `模型快了 ${percent}。`) : t(`The model is ${percent} too slow. `, `模型慢了 ${percent}。`) }),
         Math.abs(off) <= 0.16 ? t("That is close enough to trust its picture.", "这么近，它画的过程可以信。") : t("Read its times here with care. Reads scattered over many cache lines take longer than the model says, and we do not know exactly why yet.", "这里的时间要小心看。分散在很多缓存行上的读取，比模型算的要慢，确切原因我们还不知道。")),
+      h("details", { class: "more" }, h("summary", { text: t("All waves of the dispatch in one picture", "一张图看完整个 dispatch 的所有波次") }),
+        h("div", { class: "dark" }, h("p", { text: t("Question: when did every wave run, and where? Each thin line is one of the 384 slots, 16 to a SIMD, 4 SIMDs to a WGP. The two shades only separate one wave from the next in the same slot. Click to go to that moment in the pictures above.", "问题：每个波次在什么时候、什么地方跑？每条细线是 384 个波次位中的一个，16 个是一个 SIMD，4 个 SIMD 是一个 WGP。两种深浅只是为了分清同一个位置上的前后两个波次。点一下，上面的图就跳到那个时刻。") }), whole)),
+      h("details", { class: "more" }, h("summary", { text: t("Which instruction the time goes to", "时间花在哪条指令上") }),
+        h("div", { class: "dark" }, h("p", { text: t(`Question: which instruction is a wave held up at? The number is how many cycles passed between the instruction before and this one, with all rounds of a loop added up, as the mean of the ${detail.length} waves recorded in detail. × says how often a wave issued it. A large number at s_waitcnt means that what it waits for was slow.`, `问题：波次卡在哪条指令上？数字是上一条指令到这一条之间过了多少个周期，循环的各圈加在一起，取录得最细的 ${detail.length} 个波次的平均。× 表示一个波次发了几次。s_waitcnt 的数字大，说明它等的东西慢。`) }), list)),
       h("p", { class: "small", text: t(`The clock was held at ${trace.clock_mhz} MHz, about a third of the usual, so memory looks faster in cycles than it normally is. A trace does not say to which workgroup a wave belongs, or which lanes were on. After the last instruction of a wave we assume that it waits for its stores. Mesa 26.3.3, ${"2026-12-27"}.`, `时钟固定在 ${trace.clock_mhz} MHz，约为平时的三分之一，所以按周期算，内存显得比平时快。线程跟踪不记录波次属于哪个工作组，也不记录开着哪些通道。一个波次最后一条指令之后的时间，我们推断是在等写内存完成。Mesa 26.3.3，${"2026-12-27"}。`) + (name === "branch" ? t(" Recorded with an offset of 1024 instead of 65536 in the else. No other instruction differs.", " 录制时 else 里的偏移是 1024，不是 65536，其他指令完全一样。") : "") }));
     new ResizeObserver(draw).observe(strip);
+    new ResizeObserver(drawWhole).observe(whole); // also when it is opened
   }
   return box;
 }

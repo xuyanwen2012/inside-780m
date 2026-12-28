@@ -497,7 +497,7 @@ export function watch(name, form, program, params, changed = () => {}, extra = [
     recorded || extra.some(Boolean) ? tabs(t("More about this run", "这次运行的更多内容"), [
       [t("Where the time went", "时间花在哪里"), totals, where],
       [t("On a real 780M", "真机上"), recorded, extra]]) : [totals, where]);
-  node.addEventListener("pointerdown", (event) => node.querySelectorAll("details[open]").forEach((box) => { if (!box.contains(event.target)) box.open = false; }));
+  node.addEventListener("pointerdown", (event) => node.querySelectorAll("details[open]:not(.more)").forEach((box) => { if (!box.contains(event.target)) box.open = false; }));
   const sizes = [new ResizeObserver(() => {
     if (!strip.clientWidth) return;
     bar.style.setProperty("--above", `${6 - playButton.offsetTop}px`); // on a phone what is above Play scrolls away

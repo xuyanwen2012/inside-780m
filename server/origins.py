@@ -157,7 +157,9 @@ def helps(at: int, asm: list[str], found: list[dict], spirv: list[str]) -> list[
         return [number for number, line in enumerate(spirv) if line.strip() == "OpReturn"]
     if op in ("s_sendmsg", "s_nop"):
         return []
-    if "branch" in op or "exec" in rest.split(",")[0]:  # the branch that uses the last comparison
+    # Leaving a loop: lanes that met the condition are collected and switched off. A mask of -1 has nothing to do with a branch.
+    leaves = ("saveexec" in op or "wrexec" in op) and not rest.endswith("-1") or op.startswith("s_or_b") and "vcc" in rest.partition(",")[2]
+    if "branch" in op or "exec" in rest.split(",")[0] or leaves:  # the branch that uses the last comparison
         compared = [i for i in before if "cmp" in asm[i]]
         if not compared:
             return []
