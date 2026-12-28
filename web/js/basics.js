@@ -160,15 +160,20 @@ const ladder = () => h("div", { class: "dark" }, h("p", { text: t("How long unti
 
 /* 9. Banks */
 function banks() {
-  const box = h("div", {}), words = note();
-  const draw = (stride) => {
-    const load = new Array(32).fill(0); for (let lane = 0; lane < 32; ++lane) ++load[((lane * stride) >> 2) % 32];
-    const worst = Math.max(...load), used = load.filter(Boolean).length;
-    box.replaceChildren(h("div", { class: "banks", role: "img", "aria-label": t("Reads for each bank", "每个存储体要给几个数") }, load.map((n) => h("div", {}, h("i", { style: `height:${(n / 32) * 100}%`, class: n === worst && n > 1 ? "hot" : "" })))));
-    words.replaceChildren(h("b", { text: worst === 1 ? t("1 cycle. ", "1 个周期。") : t(`${worst} cycles. `, `${worst} 个周期。`) }), worst === 1 ? t("Each of the 32 banks gives one number, all at once.", "32 个存储体各给一个数，一次给完。") : t(`Banks asked: ${used} of 32. Each has to give ${worst} numbers, one after another.`, `32 个存储体只用到 ${used} 个，每个要一个接一个地给 ${worst} 个数。`));
+  const MOST = 8, box = h("div", { class: "banks" }), words = note();
+  const draw = (step) => {
+    const lines = Array.from({ length: 32 }, () => []);
+    for (let thread = 0; thread < 32; ++thread) lines[(thread * step) % 32].push(thread);
+    const worst = Math.max(...lines.map((line) => line.length)), used = lines.filter((line) => line.length).length;
+    const row = (name, cells) => h("div", {}, h("span", { text: name }), h("div", {}, cells));
+    box.replaceChildren(row(t("Bank", "存储体"), lines.map((_, bank) => h("b", { text: bank }))),
+      ...Array.from({ length: Math.min(worst, MOST) }, (_, cycle) => row(t(`Cycle ${cycle + 1}`, `周期 ${cycle + 1}`), lines.map((line, bank) => cycle in line ? h("i", { class: "gives", title: t(`Bank ${bank} gives thread ${line[cycle]} its number`, `存储体 ${bank} 给线程 ${line[cycle]} 一个数`), text: line[cycle] }) : h("i")))),
+      worst > MOST ? h("p", { text: t(`… and so on until cycle ${worst}`, `……这样一直到第 ${worst} 个周期`) }) : "");
+    words.replaceChildren(h("b", { text: worst === 1 ? t("1 cycle. ", "1 个周期。") : t(`${worst} cycles. `, `${worst} 个周期。`) }), worst === 1 ? t("Every thread asks another bank, so all get their number at once.", "每个线程找的存储体都不同，所以大家同时拿到。") : used === 1 ? t("All 32 threads ask bank 0 and get their numbers one after another. The other 31 banks have nothing to do.", "32 个线程都找 0 号存储体，只能一个一个地拿。其他 31 个没有事做。") : t(`Only ${used} banks are asked, each by ${worst} threads that have to queue.`, `只有 ${used} 个存储体有人找，每个有 ${worst} 个线程在排队。`));
   };
-  draw(4);
-  return h("div", { class: "dark" }, h("p", { text: t("How long does it take to give all 32 lanes their number? Each column is one of the 32 banks, and its height says how many lanes want a number from it. A bank gives one per cycle, so the highest column decides.", "给 32 条通道各拿一个数，要多久？每一列是 32 个存储体里的一个，高度是有几条通道找它要数。一个存储体每个周期只给一个，所以由最高的那一列决定。") }), choice(t("Neighbouring lanes read", "相邻的通道隔多远读"), [[4, t("4 bytes apart", "4 字节")], [8, t("8 bytes", "8 字节")], [32, t("32 bytes", "32 字节")], [128, t("128 bytes", "128 字节")], [132, t("132 bytes", "132 字节")]], 4, draw), box, words);
+  draw(1);
+  return h("div", { class: "dark" }, h("p", { text: t("How long do 32 threads need to read shared memory? It consists of 32 banks, and each gives one number per cycle. The numbers are dealt out in turn: a[0] is in bank 0, a[1] in bank 1, a[31] in bank 31, and a[32] in bank 0 again. A yellow block is a thread that gets its number.", "32 个线程读一次共享内存，要多久？它由 32 个存储体组成，每个存储体每个周期只给一个数。数是轮流放的：a[0] 在 0 号，a[1] 在 1 号，a[31] 在 31 号，a[32] 又回到 0 号。黄色的格子是拿到数的线程。") }),
+    choice(t("Thread i reads", "线程 i 读"), [1, 2, 8, 32, 33].map((step) => [step, step === 1 ? "a[i]" : `a[${step} * i]`]), 1, draw), box, words);
 }
 
 const table = (head, rows) => h("div", { class: "scroll" }, h("table", { class: "plain" }, h("thead", {}, h("tr", {}, head.map((text) => h("th", { scope: "col", text })))), h("tbody", {}, rows.map(([first, ...rest]) => h("tr", {}, h("th", { scope: "row", text: first }), rest.map((text) => h("td", { text })))))));
