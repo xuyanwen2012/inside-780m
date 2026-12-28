@@ -1,5 +1,5 @@
 // The Basics page: the parts of a GPU for somebody who has taken a course on computer architecture, always next to the CPU.
-import { h, s, $, choice, slider, number } from "./dom.js";
+import { h, s, $, choice, slider, number, still } from "./dom.js";
 import { t } from "./lang.js";
 import { CHIP, fit } from "./model.js";
 import { TERMS } from "./terms.js";
@@ -86,24 +86,57 @@ function registers() {
 
 /* 5. What a SIMD does in a cycle */
 function cycles() {
-  const START = [["v", "v", "m", "w"], ["v", "s", "v", "v"], ["s", "v", "m", "w"], ["m", "w", "v", "v"], ["v", "v", "s", "v"], ["s", "s", "v", "m"]];
-  const NAME = { v: [t("vector", "向量"), "#ffd035"], s: [t("scalar", "标量"), "#f4efe2"], m: [t("load", "读内存"), "#7f9bff"], w: [t("waiting", "在等"), "#34457f"] };
-  let waves, cycle, turn;
-  const box = h("div", { class: "queues" }), words = note();
-  const draw = (sent) => {
-    box.replaceChildren(...waves.map((queue, i) => h("div", {}, h("span", { text: t(`Wave ${i}`, `波次 ${i}`) }), queue.map((kind, k) => h("i", { style: `background:${NAME[kind][1]};color:${kind === "w" ? "#fff" : "#161512"}`, class: k ? "later" : "", text: NAME[kind][0] })))));
-    words.replaceChildren(h("b", { text: cycle ? t(`Cycle ${cycle}: `, `第 ${cycle} 个周期：`) : t("Press Next cycle. ", "按“下一个周期”。") }), sent.length ? sent.map(([i, kind]) => t(`${NAME[kind][0]} from wave ${i}`, `波次 ${i} 发一条${NAME[kind][0]}`)).join(t(", ", "，")) + t(".", "。") : cycle ? t("nothing can be sent, everybody waits.", "没有能发的，大家都在等。") : t("In each cycle at most one of each kind is sent, each from another wave.", "每个周期每种最多发一条，而且来自不同的波次。"));
+  // v: vector, s: scalar, m: load. After a load the wave needs its data before it can go on.
+  const START = ["vsmv", "vsvv", "svmv", "mvsv"], AWAY = 3, LAST = 9;
+  const KIND = {
+    v: [t("vector", "向量"), "#ffd035", t("Vector unit", "向量单元")],
+    s: [t("scalar", "标量"), "#f4efe2", t("Scalar unit", "标量单元")],
+    m: [t("load", "读内存"), "#7f9bff", t("Load unit", "读写单元")],
   };
-  const reset = () => { waves = START.map((one) => [...one]); cycle = 0; turn = 0; draw([]); };
-  const next = () => {
-    const sent = [], used = new Set(); ++cycle;
-    for (let n = 0; n < 6; ++n) { const i = (turn + n) % 6, kind = waves[i][0]; if (kind && kind !== "w" && !used.has(kind)) { used.add(kind); sent.push([i, kind]); } }
-    for (const [i] of sent) waves[i].shift();
-    if (cycle % 4 === 0) for (const queue of waves) if (queue[0] === "w") queue.shift();
-    turn = (turn + 1) % 6; draw(sent);
+  let waves, cycle, log;
+  const box = h("div", { class: "queues" }), units = h("div", { class: "units" }), words = note(), press = h("button", { type: "button", class: "main", onclick: next });
+  /** Which wave gets each unit in the coming cycle. The upper wave goes first. */
+  const plan = () => {
+    const taken = {};
+    waves.forEach(({ queue, ready }, i) => { if (queue.length && ready <= cycle + 1) taken[queue[0]] ??= i; });
+    return taken;
   };
+  const block = (kind, name) => h("i", { style: `background:${KIND[kind][1]}`, class: name, text: KIND[kind][0] });
+  function draw() {
+    const taken = plan(), done = cycle === LAST;
+    box.replaceChildren(...waves.map(({ queue, ready }, i) => {
+      const kind = queue[0], goes = taken[kind] === i && ready <= cycle + 1, left = ready - cycle - 1;
+      const why = !kind ? t("finished", "做完了") : goes ? t("goes next", "这次能发") : left > 0 ? t(`waits for its data, ${left} more`, `等数据，还要 ${left} 个周期`) : t(`${KIND[kind][2].toLowerCase()} is taken by wave ${taken[kind]}`, `${KIND[kind][2]}这次给了波次 ${taken[kind]}`);
+      return h("div", {}, h("span", { text: t(`Wave ${i}`, `波次 ${i}`) }), h("div", {}, queue.map((one, k) => block(one, k ? "later" : goes ? "goes" : "held"))), h("em", { class: goes ? "goes" : "", text: why }));
+    }));
+    units.replaceChildren(h("div", {}, h("span", { text: t("Cycle", "周期") }), Array.from({ length: LAST }, (_, c) => h("b", { class: c + 1 === cycle ? "latest" : "", text: c + 1 }))),
+      ...Object.entries(KIND).map(([kind, [, colour, name]]) => h("div", {}, h("span", { text: name }), log.map((sent, c) => h("i", kind in sent ? { style: `background:${colour}`, class: c + 1 === cycle ? "latest" : "", text: sent[kind], title: t(`Wave ${sent[kind]}`, `波次 ${sent[kind]}`) } : {})), Array.from({ length: LAST - cycle }, () => h("i", { class: "ahead" })))));
+    const sent = Object.keys(log.at(-1) ?? {}).length;
+    words.replaceChildren(h("b", { text: cycle ? t(`Cycle ${cycle}: ${sent} sent. `, `第 ${cycle} 个周期：发了 ${sent} 条。`) : t("Nothing sent yet. ", "还没有开始。") }),
+      done ? t("All 16 instructions are out after 9 cycles. The vector unit had work in each of them, although every wave had to wait at some point.", "9 个周期发完了 16 条指令。每个波次都等过，向量单元却一个周期也没有空着。") : t("Above, the framed instructions go next.", "上面带白框的指令，下一个周期发出去。"));
+    press.textContent = done ? t("Again", "重来") : t("Next cycle", "下一个周期");
+  }
+  const reset = () => { waves = START.map((queue) => ({ queue: [...queue], ready: 0 })); cycle = 0; log = []; draw(); };
+  function next() {
+    if (cycle === LAST) return reset();
+    const taken = plan(), from = [...box.querySelectorAll("i.goes")].map((one) => one.getBoundingClientRect());
+    ++cycle; log.push(taken);
+    // In the order of the waves, as the framed blocks are.
+    const order = Object.entries(taken).sort((a, b) => a[1] - b[1]).map(([kind]) => kind);
+    for (const [kind, i] of Object.entries(taken)) { waves[i].queue.shift(); if (kind === "m") waves[i].ready = cycle + 1 + AWAY; }
+    draw();
+    if (still()) return;
+    order.forEach((kind, k) => {
+      const cell = units.children[1 + Object.keys(KIND).indexOf(kind)].children[cycle], to = cell.getBoundingClientRect();
+      cell.animate([{ transform: `translate(${from[k].left - to.left}px, ${from[k].top - to.top}px)` }, { transform: "none" }], { duration: 600, easing: "ease-in-out" });
+    });
+  }
   reset();
-  return h("div", { class: "dark" }, h("p", { text: t("What can one SIMD send off in one cycle? Each row is a wave with its next instructions, the bright one on the left comes first. What is sent disappears, and the rest moves left. A wave whose first block says waiting has no data yet and is skipped.", "一个 SIMD 在一个周期里能发出哪些指令？每一行是一个波次和它接下来的指令，最左边亮的那条先发。发出去的会消失，后面的往左移。最左边是“在等”的波次还没拿到数据，会被跳过。") }), box, words, h("div", { class: "row" }, h("button", { type: "button", class: "main", text: t("Next cycle", "下一个周期"), onclick: next }), h("button", { type: "button", text: t("Again", "重来"), onclick: reset })));
+  const step = (en, zh) => h("h4", { text: t(en, zh) });
+  return h("div", { class: "dark" }, h("p", { text: t("A SIMD has three units that waves share. In each cycle a unit takes one instruction, from one wave. Press the button and follow where the framed instructions go.", "一个 SIMD 有三种单元，由波次共用。每个周期，每种单元只收一条指令，来自一个波次。按按钮，看带白框的指令飞到哪里。") }),
+    step("Waves, with the instructions they still have to do", "波次，和它们还没发的指令"), box,
+    h("div", { class: "row" }, press), step("Units, with the number of the wave they worked for", "单元，格子里是它为哪个波次干活"), units, words,
+    h("p", { class: "small light", text: t(`After a load the wave waits for its data. Here that takes ${AWAY} cycles, in reality hundreds.`, `发出读内存以后，波次要等数据回来。这里只画 ${AWAY} 个周期，实际是几百个。`) }));
 }
 
 /* 7. EXEC */
