@@ -1,6 +1,6 @@
 # 数据出处
 
-没有写明仓库的路径都在私有仓库 [radeon-780m](https://github.com/xuyanwen2012/radeon-780m) 里。
+没有写明仓库的路径都在 radeon-780m 里，那是一个没有公开的仓库。其中的工具和教程公开在 [radeon-780m-tools](https://github.com/xuyanwen2012/radeon-780m-tools)。
 
 | 数据 | 出处 |
 |---|---|

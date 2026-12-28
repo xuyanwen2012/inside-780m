@@ -1,72 +1,71 @@
-# 看懂 Radeon 780M / Inside the Radeon 780M
+# Inside the Radeon 780M
 
-**<https://xuyanwen2012.github.io/inside-780m/>**
+**<https://xuyanwen2012.github.io/inside-780m/>** · [中文说明](README.zh-CN.md)
 
-An interactive explainer of an RDNA3 integrated GPU for people who know how a CPU works: its parts, and a compute shader followed from GLSL to machine code and through every wave and lane. The page is in English and Chinese, the notes below are in Chinese.
+An interactive explainer of an RDNA3 integrated GPU (`gfx1103`), for people who know how a CPU works. It shows the parts of the
+chip, and follows a compute shader from GLSL to machine code and through every wave and lane. The page is in English and Chinese.
 
-页面有英文和中文，右上角切换，默认英文。文字在 `web/js/*.en.js` 和 `*.zh.js`，题目在 `web/js/questions.js`，零散的写成 `t("English", "中文")`。
+![The chip page: a map of the Radeon 780M with its WGPs, caches and memory channels](docs/screenshot.png)
 
-一个可以点的教学页面，讲清楚 Radeon 780M（RDNA3，`gfx1103`）里面有什么，以及一个计算着色器从源码到结果经过了什么。
-
-| 页面 | 内容 |
+| Page | What is there |
 |---|---|
-| 入门 | 12 小节，写给懂 CPU、没接触过 GPU 的人：两种 ALU、寄存器、EXEC、缓存、共享内存等，每节左边是 CPU，右边是这块 GPU，配一个能动手的小图 |
-| 芯片 | 整块 GPU 的结构图，点一块就放大：WGP、CU、SIMD、寄存器、共享内存、各级缓存 |
-| 跟一个 shader 走 | 9 个例子，两步。“代码”：GLSL、SPIR-V、机器码并排。“运行”：先是整块 GPU 和一句结论，点一个波次再看它的代码、寄存器和时间线，可以改设置、拿两次运行来比。例子、设置、选中的波次和时刻写在网址里，用来比较的那次运行不写。打开本地服务后，可以自己写 GLSL |
-| 做实验 | 一次放得下多少工作组、内存通道、算力和内存的上限、时钟、Llama 的 counter |
-| 速查 | 26 个概念和 165 条 GLSL、SPIR-V、RDNA3，可以搜索，写明谁会变成谁，在哪个例子里能看到 |
-| 测验 | 87 道题，每个选项都写了为什么对或者为什么错。同样的题也出现在各个部件、例子、“运行”和实验旁边。答案记在浏览器里，可以重做答错的 |
+| Basics | 12 short sections for people new to GPUs: the two kinds of ALU, registers, EXEC, caches, shared memory. The CPU on the left, this GPU on the right, with a small figure to play with |
+| The chip | A map of the whole GPU. Click a block to zoom in: WGP, CU, SIMD, registers, shared memory, caches |
+| Follow a shader | 9 examples. First GLSL, SPIR-V and machine code side by side. Then the run: the whole GPU, and for each wave its code, registers and timeline |
+| Experiments | How many workgroups fit at once, memory channels, the limits of compute and memory, clocks, counters of Llama |
+| Reference | 26 terms and 165 entries of GLSL, SPIR-V and RDNA3, with search |
+| Quiz | 87 questions. Every option says why it is right or wrong |
 
-## 打开
+## Run it yourself
+
+The page has no dependencies. The local server adds a compiler, so that you can write your own GLSL:
 
 ```bash
-server/serve.py                      # 页面和编译器
-server/serve.py --gpu my-780m    # 还能在那台机器的 780M 上运行
+server/serve.py                      # the page and the compiler
+server/serve.py --gpu my-780m        # can also run shaders on the 780M of that machine
 ```
 
-然后打开 <http://localhost:7800>。编译需要 `glslc`、`spirv-dis`、`g++`、Vulkan 头文件和 Mesa 的 RADV 驱动，不需要 AMD 显卡。运行还需要 lavapipe。
+Then open <http://localhost:7800>. Compiling needs `glslc`, `spirv-dis`, `g++`, the Vulkan headers and Mesa's RADV driver, but no
+AMD GPU. Running also needs lavapipe.
 
-第一次在真机上运行之前，把运行程序装过去（只编译，不使用 GPU）：
+Before the first run on a real GPU, copy the runner there. This only compiles and does not use the GPU:
 
 ```bash
 server/install_host.sh my-780m
 ```
 
-## 在真机上运行时会发生什么
+A shader first runs on the CPU, and is refused if it does not end within 5 seconds. Shaders with cooperative matrices are the
+exception, because lavapipe cannot run them: they may not have loops, and their result is not checked. Runs on the GPU use our
+lock, gpu-lab, and counters need our guard, gpu-guard. Neither is public. The [Chinese README](README.zh-CN.md) has the details.
 
-1. shader 先在 CPU 上跑一次。5 秒内不结束就拒绝，不送到 GPU。用了 cooperative matrix 的 shader 是例外，lavapipe 不能算 16×16×16 的尺寸：它们不能有循环，结果也不核对。
-2. 那台机器去拿 gpu-lab 锁。锁被别人拿着就马上返回，不等待，也不打断。
-3. 预热 0.3 秒，测 1 秒，返回时间、时钟和前 16 个结果，并和 CPU 的结果比较。
+## What is real and what is a model
 
-“数 counter” 用的是 gpu-guard 的 `capture.py --counters`，要先由人打开守护。启动服务时用 `--peer` 给出守护认识的这台电脑的地址，否则不能数。
+- **The machine code is real.** RADV generated it for the 780M. The lines between source, SPIR-V and machine code come from the
+  driver's debug information; dashed lines are inferred.
+- **Values and lane states are real.** `web/js/emulate.js` executes the machine code, and its results match the GLSL. It says so
+  when it does not know an instruction.
+- **The time in a run is a model** (`web/js/gpu.js`), not a hardware trace. Against measured times, 6 of the 9 examples are
+  within 7 %. The others are too fast: `branch` by 16 %, `escape` by 31 % and `chase` by 46 %.
+- **The recordings are real.** Each example has one thread trace from a 780M at 938 MHz.
+- Wait cycles, bandwidth and the counters of Llama were measured on a 780M. [SOURCES.md](SOURCES.md) says where each number comes
+  from (in Chinese).
 
-`server/try_examples.py my-780m` 把 9 个例子各跑一次，并核对结果。
+## Folders
 
-## 哪些是真的，哪些是模型
-
-- 机器码是真的，由 RADV 为 780M 生成。
-- 源码、SPIR-V 和机器码之间的连线来自驱动自己的调试信息（`server/origins.py`）。虚线是推断的：编译器自己加的等待、提示和复制，连到它们所服务的那条指令。
-- 等待周期、带宽和 Llama 的 counter 是在 780M 上测的，出处见 [SOURCES.md](SOURCES.md)。
-- 9 个例子在“运行”里的**数值和通道状态是真的**：`web/js/emulate.js` 逐条执行机器码，结果和 GLSL 一致，指令条数和硬件 counter 一致。它不认识的指令会明说，不会猜。
-- “运行”里的**时间是模型**（`web/js/gpu.js`），不是硬件跟踪。派发规则和指令之间的间隔来自线程跟踪：工作组待在一个 CU 里，轮流分给 6 个 WGP。它假设所有数据都来自同一级缓存。
-- 测试里拿模型和真机时间对比（`web/data/timed.js`，1024 个工作组，数据在内存里）。6 个例子差 7 % 以内。差得多的是 branch（少 16 %）、escape（少 31 %，短的 dispatch 里固定开销占得多）和 chase（少 46 %）。
-- “运行”下面“真机上”那一页的**录像是真的**（`web/data/traces/`）：每个例子一次线程跟踪，938 MHz。和它比时，模型让写入留在 L2，8 个例子差 10 % 以内，chase 少 41 %，原因还不知道。
-
-## 目录
-
-| 目录 | 内容 |
+| Folder | Content |
 |---|---|
-| `web/` | 页面，推送到 `main` 后自动发布（`.github/workflows/pages.yml`）。没有依赖。`js/isa.js` 读机器码，`js/emulate.js` 执行它，`js/gpu.js` 推算整块 GPU 的时间，`js/watch.js` 画出来 |
-| `shaders/` | 例子的 GLSL |
-| `server/serve.py` | 本地服务，只接受本机访问 |
-| `server/host.py` | 在有 780M 的机器上运行 |
-| `server/build_examples.py` | 重新编译例子，生成 `web/data/examples.js` |
-| `server/check_reference.py` | 实际编译一遍，核对速查里“谁会变成谁” |
-| `server/build_recorded.py` | 从 radeon-780m 取出 Llama 的 counter，生成 `web/data/recorded.js` |
+| `web/` | The page. A push to `main` publishes it |
+| `shaders/` | GLSL of the examples |
+| `server/` | The local server, and the scripts that build the data of the page |
+| `tests/` | Tests |
 
-## 测试
+## Tests
 
 ```bash
-node --test tests/*.test.mjs           # 模型和测量值对不对得上
-python3 -m unittest tests/test_service.py   # 服务，用 CPU 代替 780M
+node --test tests/*.test.mjs                # does the model match the measurements
+python3 -m unittest tests/test_service.py   # the server, with the CPU in place of a 780M
 ```
+
+## License
+
+[MIT](LICENSE). AMD and Radeon are trademarks of Advanced Micro Devices, Inc. This project is not affiliated with AMD.
